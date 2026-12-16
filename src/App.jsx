@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously, onAuthStateChanged, setPersistence, browserSessionPersistence } from 'firebase/auth';
 import { getFirestore, doc, setDoc, getDoc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { Users, Moon, Sun, Shield, Eye, Skull, Award, Copy, Check, Play, RotateCcw, Crown, BookOpen, UserCheck, AlertCircle, Sparkles, LogOut, ChevronRight, Zap, Scale, Bomb, Crosshair, Ghost, Lock, Newspaper, Search, HeartPulse, Gavel, Repeat, Hand, Target, Bot, UserPlus, Trash2 } from 'lucide-react';
+import { Users, Moon, Sun, Shield, Eye, Skull, Award, Copy, Check, Play, RotateCcw, Crown, BookOpen, UserCheck, AlertCircle, Sparkles, LogOut, ChevronRight, Zap, Scale, Bomb, Crosshair, Ghost, Lock, Newspaper, Search, HeartPulse, Gavel, Repeat, Hand, Target, Bot, UserPlus, Trash2, ScrollText } from 'lucide-react';
 
 const firebaseConfig = {
   apiKey: "AIzaSyDkvheZABNxTaIDZHB5fLD-B_E87XrzJPA",
@@ -20,7 +20,7 @@ const db = getFirestore(app);
 
 const ROLES = {
   villager: { id: 'villager', name: '市民', team: 'human', color: 'text-emerald-400', bg: 'bg-emerald-500/15', border: 'border-emerald-500/30', icon: Users, desc: '能力はありません。昼の議論と投票で人狼を見つけ出し処刑します。', action: null },
-  werewolf: { id: 'werewolf', name: '人狼', team: 'wolf', color: 'text-rose-400', bg: 'bg-rose-500/15', border: 'border-rose-500/30', icon: Skull, desc: '夜に1人ずつ襲撃します。人間陣営の生存数以下まで減らせば勝利です。', action: 'attack' },
+  werewolf: { id: 'werewolf', name: '人狼', team: 'wolf', color: 'text-rose-400', bg: 'bg-rose-500/15', border: 'border-rose-500/30', icon: Skull, desc: '夜に陣営全体で1人を襲撃します。人間陣営の生存数以下まで減らせば勝利です。', action: 'attack' },
   seer: { id: 'seer', name: '占い師', team: 'human', color: 'text-sky-400', bg: 'bg-sky-500/15', border: 'border-sky-500/30', icon: Eye, desc: '毎晩1人を占い、「人狼」か「人間」かを知ることができます。', action: 'divine' },
   knight: { id: 'knight', name: '狩人', team: 'human', color: 'text-amber-400', bg: 'bg-amber-500/15', border: 'border-amber-500/30', icon: Shield, desc: '毎晩自分以外の1人を人狼の襲撃から護衛できます。', action: 'guard' },
   medium: { id: 'medium', name: '霊媒師', team: 'human', color: 'text-purple-400', bg: 'bg-purple-500/15', border: 'border-purple-500/30', icon: BookOpen, desc: '昼の投票で処刑された人が「人狼」だったか「人間」だったか分かります。', action: null },
@@ -41,7 +41,7 @@ const SKILLS = {
   lawyer: { id: 'lawyer', name: '弁護士', humanOnly: true, uses: 1, timing: 'post_exec', targetMode: 'none', icon: Scale, desc: '【1回/処刑後】処刑決定直後に「異議あり！」でその日の処刑を無効にする。（市民陣営限定）' },
   mayor: { id: 'mayor', name: '市長', humanOnly: true, uses: 0, timing: 'passive', targetMode: 'none', icon: Crown, desc: '【常時】昼の投票時、自分の投票が「2票分」としてカウントされる。（市民陣営限定）' },
   doctor: { id: 'doctor', name: '医者', humanOnly: false, uses: 1, timing: 'night', targetMode: 'single', icon: HeartPulse, desc: '【1回/夜】勘で1人を指定し、その晩に襲撃か暗殺で死亡していれば翌朝蘇生させる。' },
-  jailer: { id: 'jailer', name: '看守', humanOnly: false, uses: 99, timing: 'night', targetMode: 'single', icon: Lock, desc: '【毎晩】1人を指定し、その晩の役職能力およびスキル発動を完全に封じる。' },
+  jailer: { id: 'jailer', name: '看守', humanOnly: false, uses: 2, timing: 'night', targetMode: 'single', icon: Lock, desc: '【2回/夜】1人を指定し、その晩の役職能力およびスキル発動を完全に封じる。' },
   reporter: { id: 'reporter', name: '記者', humanOnly: false, uses: 1, timing: 'night', targetMode: 'single', icon: Newspaper, desc: '【1回/夜】1人を指定し、その晩「誰に能力を使ったか」をGMから教えてもらえる。' },
   detective: { id: 'detective', name: '探偵', humanOnly: false, uses: 99, timing: 'night', targetMode: 'single', icon: Search, desc: '【毎晩】1人を指定し、その晩に何らかの行動を起こしたか（YES/NO）を知る。' },
   beppan: { id: 'beppan', name: '別班', humanOnly: false, uses: 2, timing: 'night', targetMode: 'single', icon: Crosshair, desc: '【陣営変化・2回/夜】別班陣営（単独勝利）になる。護衛貫通暗殺を持つが市民陣営を撃つと自決。人狼全滅時に生存で勝利横取り。' },
@@ -78,7 +78,7 @@ export default function App() {
   const [sec, setSec] = useState(180);
   const [running, setRunning] = useState(false);
   const [showSkillSelect, setShowSkillSelect] = useState(false);
-  const [controlUid, setControlUid] = useState(''); // ホストがBot操作に切り替える用
+  const [controlUid, setControlUid] = useState('');
 
   useEffect(() => {
     setPersistence(auth, browserSessionPersistence)
@@ -128,7 +128,8 @@ export default function App() {
         enabledSkills: ALL_SKILL_KEYS,
         players: { [user.uid]: { uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, toughPending: false, ready: false, joinedAt: Date.now() } },
         votes: {}, nightActions: {}, nightSkillActions: {}, divineResults: {}, mediumResults: [],
-        privateLogs: {}, publicAnnouncements: [], pendingExecUid: null, pendingBombUid: null, pendingBombNext: null,
+        privateLogs: {}, publicAnnouncements: [], gameLogs: [],
+        pendingExecUid: null, pendingBombUid: null, pendingBombNext: null,
         cursedWolfUid: null, lastNightSummary: '', lastExecuted: null, winner: null, createdAt: serverTimestamp(),
       });
       setRoomId(code); sessionStorage.setItem('jinroh_room', code);
@@ -156,7 +157,6 @@ export default function App() {
     setLoading(false);
   };
 
-  // Bot追加・削除機能
   const addBots = async (count) => {
     if (!isHost || players.length >= 25) return;
     const addCount = Math.min(count, 25 - players.length);
@@ -233,27 +233,32 @@ export default function App() {
         ...p, alive: true, role: rKey, skill: chosenSkill,
         skillUses: chosenSkill ? SKILLS[chosenSkill].uses : 0,
         nemesisUid: null, nemesisDeadBeforeMe: false, toughPending: false,
-        ready: p.isBot ? true : false, // Botは最初から確認済み扱い
+        ready: p.isBot ? true : false,
       };
     });
 
+    const initLogs = [];
     Object.values(nextPlayers).forEach((p) => {
       if (p.skill === 'avenger') {
         const others = Object.values(nextPlayers).filter((o) => o.uid !== p.uid);
-        if (others.length > 0) nextPlayers[p.uid].nemesisUid = pickRandom(others).uid;
+        if (others.length > 0) {
+          const nem = pickRandom(others);
+          nextPlayers[p.uid].nemesisUid = nem.uid;
+          initLogs.push(`🎯 復讐者 ${p.name} の宿敵は ${nem.name} に決定`);
+        }
       }
     });
 
     await updateDoc(doc(db, 'rooms', roomId), {
       phase: 'role_check', day: 1, players: nextPlayers, votes: {}, nightActions: {}, nightSkillActions: {},
       divineResults: {}, mediumResults: [], privateLogs: {}, publicAnnouncements: [],
+      gameLogs: initLogs.length ? [{ title: 'ゲーム開始時', entries: initLogs }] : [],
       pendingExecUid: null, pendingBombUid: null, pendingBombNext: null, cursedWolfUid: null,
       lastNightSummary: '', lastExecuted: null, winner: null,
     });
     setRevealed(false); setErr('');
   };
 
-  // Botに未完了の投票・夜行動・スキルを一括自動入力させるボタン用関数
   const autoFillBots = async () => {
     if (!isHost) return;
     if (room.phase === 'vote') {
@@ -321,10 +326,11 @@ export default function App() {
     const ep = nextPlayers[skillTarget];
     const med = [...(room.mediumResults || []), { day: room.day, name: ep?.name || '不明', isWolf: ep?.role === 'werewolf' }];
     const note = `⚖️ 独裁者（${me.name}）の権限により議論が強制終了し、${ep?.name} が処刑されました！`;
+    const nextLogs = [...(room.gameLogs || []), { title: `${room.day}日目・昼（独裁者発動）`, entries: [note] }];
 
     if (ep?.skill === 'bomber') {
       await updateDoc(doc(db, 'rooms', roomId), {
-        players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med,
+        players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs,
         publicAnnouncements: [note], pendingBombUid: skillTarget, pendingBombNext: 'night', phase: 'bomb_revenge',
       });
       return;
@@ -332,13 +338,12 @@ export default function App() {
 
     const win = checkWin(nextPlayers);
     await updateDoc(doc(db, 'rooms', roomId), win
-      ? { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, publicAnnouncements: [note], winner: win, phase: 'result' }
-      : { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, publicAnnouncements: [note], nightActions: {}, nightSkillActions: {}, cursedWolfUid: null, phase: 'night' }
+      ? { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs, publicAnnouncements: [note], winner: win, phase: 'result' }
+      : { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs, publicAnnouncements: [note], nightActions: {}, nightSkillActions: {}, cursedWolfUid: null, phase: 'night' }
     );
   };
 
   const resolveVotes = async () => {
-    // 締め切り時に未投票のBotがいれば自動で投票補完する
     const mergedVotes = { ...(room.votes || {}) };
     alive.filter((p) => p.isBot && !mergedVotes[p.uid]).forEach((bot) => {
       const cands = alive.filter((t) => t.uid !== bot.uid);
@@ -346,12 +351,20 @@ export default function App() {
     });
 
     const counts = {};
+    const voteDetailLogs = [];
     Object.entries(mergedVotes).forEach(([voterUid, targetUid]) => {
-      if (room.cursedWolfUid === voterUid) return;
       const vp = room.players[voterUid];
-      const weight = (vp?.skill === 'mayor' && ROLES[vp.role]?.team === 'human') ? 2 : 1;
+      const tp = room.players[targetUid];
+      if (room.cursedWolfUid === voterUid) {
+        voteDetailLogs.push(`・${vp?.name} → ${tp?.name}（※呪いの人形で無効）`);
+        return;
+      }
+      const isMayor = vp?.skill === 'mayor' && ROLES[vp.role]?.team === 'human';
+      const weight = isMayor ? 2 : 1;
       counts[targetUid] = (counts[targetUid] || 0) + weight;
+      voteDetailLogs.push(`・${vp?.name} → ${tp?.name}${isMayor ? '（👑市長2票）' : ''}`);
     });
+
     let max = 0, cands = [];
     Object.entries(counts).forEach(([u, c]) => { if (c > max) { max = c; cands = [u]; } else if (c === max) cands.push(u); });
     const execUid = cands.length ? pickRandom(cands) : alive[0]?.uid;
@@ -360,52 +373,62 @@ export default function App() {
     if (hasPostExecSkill && execUid) {
       await updateDoc(doc(db, 'rooms', roomId), {
         votes: mergedVotes,
+        pendingVoteLogs: voteDetailLogs,
         pendingExecUid: execUid,
         lawyerUsedThisTurn: false,
         mimicUsedThisTurn: false,
         phase: 'post_exec',
       });
     } else {
-      await finalizeExecution(execUid, false);
+      await finalizeExecution(execUid, false, null, [], voteDetailLogs);
     }
   };
 
-  const finalizeExecution = async (execUid, savedByLawyer, customPlayers = null, extraNotes = []) => {
+  const finalizeExecution = async (execUid, savedByLawyer, customPlayers = null, extraNotes = [], overrideVoteLogs = null) => {
     const nextPlayers = customPlayers ? { ...customPlayers } : { ...room.players };
     const notes = [...extraNotes];
     const med = [...(room.mediumResults || [])];
+    const logEntries = [...(overrideVoteLogs || room.pendingVoteLogs || [])];
     let lastExecName = '';
 
     if (savedByLawyer) {
-      notes.push(`⚖️ 弁護士の「異議あり！」により、本日の処刑は無効となりました！`);
+      const msg = `⚖️ 弁護士の「異議あり！」により、${nextPlayers[execUid]?.name} の処刑は無効となりました！`;
+      notes.push(msg);
+      logEntries.push(msg);
     } else if (execUid && nextPlayers[execUid]) {
       killPlayerInObj(nextPlayers, execUid);
       const ep = nextPlayers[execUid];
       lastExecName = ep.name;
       med.push({ day: room.day, name: ep.name, isWolf: ep.role === 'werewolf' });
-      notes.push(`昼の投票で ${ep.name} が処刑されました。`);
+      const msg = `🔨 昼の投票で ${ep.name} が処刑されました。`;
+      notes.push(msg);
+      logEntries.push(msg);
     }
 
     Object.values(nextPlayers).forEach((p) => {
       if (p.alive && p.toughPending) {
         killPlayerInObj(nextPlayers, p.uid);
-        notes.push(`💪 昨晩襲撃を耐えていた ${p.name} が力尽きて死亡しました…`);
+        const tMsg = `💪 昨晩襲撃を耐えていた ${p.name} が力尽きて死亡しました…`;
+        notes.push(tMsg);
+        logEntries.push(tMsg);
       }
     });
 
+    const nextLogs = [...(room.gameLogs || []), { title: `${room.day}日目・昼の投票と処刑`, entries: logEntries }];
+
     if (!savedByLawyer && execUid && nextPlayers[execUid]?.skill === 'bomber') {
       await updateDoc(doc(db, 'rooms', roomId), {
-        players: nextPlayers, lastExecuted: lastExecName, mediumResults: med,
+        players: nextPlayers, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs,
         publicAnnouncements: notes, pendingBombUid: execUid, pendingBombNext: 'night',
-        cursedWolfUid: null, phase: 'bomb_revenge',
+        pendingVoteLogs: [], cursedWolfUid: null, phase: 'bomb_revenge',
       });
       return;
     }
 
     const win = checkWin(nextPlayers);
     await updateDoc(doc(db, 'rooms', roomId), win
-      ? { players: nextPlayers, lastExecuted: lastExecName, mediumResults: med, publicAnnouncements: notes, winner: win, cursedWolfUid: null, phase: 'result' }
-      : { players: nextPlayers, lastExecuted: lastExecName, mediumResults: med, publicAnnouncements: notes, nightActions: {}, nightSkillActions: {}, cursedWolfUid: null, phase: 'night' }
+      ? { players: nextPlayers, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], winner: win, cursedWolfUid: null, phase: 'result' }
+      : { players: nextPlayers, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], nightActions: {}, nightSkillActions: {}, cursedWolfUid: null, phase: 'night' }
     );
   };
 
@@ -428,9 +451,11 @@ export default function App() {
       const msg = copiedSkill
         ? `✨ モノマネ師の能力で処刑された ${execPlayer.name} のスキル「${SKILLS[copiedSkill].name}」をコピーしました！`
         : `✨ モノマネ師を発動しましたが、相手はスキルを持っていませんでした。`;
+      const updatedVoteLogs = [...(room.pendingVoteLogs || []), `✨ ${me.name}（モノマネ師）が ${execPlayer.name} のスキル（${copiedSkill ? SKILLS[copiedSkill].name : 'なし'}）をコピー`];
       await updateDoc(doc(db, 'rooms', roomId), {
         players: nextPlayers,
         mimicUsedThisTurn: true,
+        pendingVoteLogs: updatedVoteLogs,
         [`privateLogs.${activeUid}.${room.day}_mimic`]: msg,
       });
     }
@@ -442,16 +467,18 @@ export default function App() {
     const bomberName = nextPlayers[room.pendingBombUid]?.name || '爆弾魔';
     killPlayerInObj(nextPlayers, victimUid);
     const victimName = nextPlayers[victimUid]?.name || '不明';
-    const notes = [...(room.publicAnnouncements || []), `💣 爆弾魔（${bomberName}）の道連れで ${victimName} が死亡しました！`];
+    const bMsg = `💣 爆弾魔（${bomberName}）の道連れで ${victimName} が死亡しました！`;
+    const notes = [...(room.publicAnnouncements || []), bMsg];
+    const nextLogs = [...(room.gameLogs || []), { title: `${room.day}日目・爆弾魔道連れ`, entries: [bMsg] }];
     const nextPhase = room.pendingBombNext || 'night';
     const win = checkWin(nextPlayers);
 
     if (win) {
-      await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, pendingBombUid: null, winner: win, phase: 'result' });
+      await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null, winner: win, phase: 'result' });
     } else if (nextPhase === 'day') {
-      await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, pendingBombUid: null, day: (room.day || 1) + 1, votes: {}, nightActions: {}, nightSkillActions: {}, phase: 'day' });
+      await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null, day: (room.day || 1) + 1, votes: {}, nightActions: {}, nightSkillActions: {}, phase: 'day' });
     } else {
-      await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, pendingBombUid: null, nightActions: {}, nightSkillActions: {}, phase: 'night' });
+      await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null, nightActions: {}, nightSkillActions: {}, phase: 'night' });
     }
   };
 
@@ -483,8 +510,8 @@ export default function App() {
     const nextPlayers = { ...room.players };
     const roleActs = { ...(room.nightActions || {}) };
     const skillActs = { ...(room.nightSkillActions || {}) };
+    const nightLogEntries = [];
 
-    // 未入力Botの夜行動を自動補完
     alive.filter((p) => p.isBot).forEach((bot) => {
       const r = ROLES[bot.role];
       const others = alive.filter((t) => t.uid !== bot.uid);
@@ -514,21 +541,26 @@ export default function App() {
       nextPrivateLogs[uid][`${room.day}_${Object.keys(nextPrivateLogs[uid]).length}`] = text;
     };
 
+    // 1. 透明人間
     const invisibleUids = new Set();
     Object.values(skillActs).forEach((sa) => {
       if (sa.skill === 'invisible' && nextPlayers[sa.uid]?.alive) {
         invisibleUids.add(sa.uid);
         nextPlayers[sa.uid] = { ...nextPlayers[sa.uid], skillUses: Math.max(0, nextPlayers[sa.uid].skillUses - 1) };
         addPrivate(sa.uid, `👻 ${room.day}日目夜：透明人間を発動し、あらゆる対象から外れました。`);
+        nightLogEntries.push(`👻 ${nextPlayers[sa.uid]?.name} が【透明人間】を発動`);
       }
     });
 
+    // 2. 看守（2回制限）
     const jailedUids = new Set();
     Object.values(skillActs).forEach((sa) => {
       if (sa.skill === 'jailer' && nextPlayers[sa.uid]?.alive && !invisibleUids.has(sa.uid)) {
+        nextPlayers[sa.uid] = { ...nextPlayers[sa.uid], skillUses: Math.max(0, nextPlayers[sa.uid].skillUses - 1) };
         if (sa.target && !invisibleUids.has(sa.target)) {
           jailedUids.add(sa.target);
           addPrivate(sa.target, `🔒 ${room.day}日目夜：看守に拘束され、今晩の行動・スキルが封印されました。`);
+          nightLogEntries.push(`🔒 ${nextPlayers[sa.uid]?.name}（看守）が ${nextPlayers[sa.target]?.name} を拘束・封印`);
         }
       }
     });
@@ -543,91 +575,104 @@ export default function App() {
       }
     });
 
+    // 3. 探偵・記者
     Object.values(skillActs).forEach((sa) => {
       if (jailedUids.has(sa.uid) || !nextPlayers[sa.uid]?.alive) return;
       if (sa.skill === 'detective') {
-        if (invisibleUids.has(sa.target)) {
-          addPrivate(sa.uid, `🔍 ${room.day}日目夜：${nextPlayers[sa.target]?.name} は気配が消えており行動を検知できませんでした（NO）。`);
-        } else {
-          const acted = Boolean(actorTargets[sa.target]);
-          addPrivate(sa.uid, `🔍 ${room.day}日目夜：${nextPlayers[sa.target]?.name} の夜の行動 → 【${acted ? 'YES（行動あり）' : 'NO（行動なし）'}】`);
-        }
+        const acted = !invisibleUids.has(sa.target) && Boolean(actorTargets[sa.target]);
+        addPrivate(sa.uid, `🔍 ${room.day}日目夜：${nextPlayers[sa.target]?.name} の夜の行動 → 【${acted ? 'YES（行動あり）' : 'NO（行動なし）'}】`);
+        nightLogEntries.push(`🔍 ${nextPlayers[sa.uid]?.name}（探偵）が ${nextPlayers[sa.target]?.name} を調査 → ${acted ? 'YES' : 'NO'}`);
       }
       if (sa.skill === 'reporter') {
         nextPlayers[sa.uid] = { ...nextPlayers[sa.uid], skillUses: Math.max(0, nextPlayers[sa.uid].skillUses - 1) };
-        if (invisibleUids.has(sa.target)) {
-          addPrivate(sa.uid, `📰 ${room.day}日目夜：${nextPlayers[sa.target]?.name} の行動先は不明でした。`);
-        } else {
-          const rawT = actorTargets[sa.target];
-          if (!rawT) {
-            addPrivate(sa.uid, `📰 ${room.day}日目夜：${nextPlayers[sa.target]?.name} は誰にも能力を使いませんでした。`);
-          } else {
-            const names = rawT.split(',').map((id) => nextPlayers[id]?.name || '自分').join(' と ');
-            addPrivate(sa.uid, `📰 ${room.day}日目夜：${nextPlayers[sa.target]?.name} は【${names}】に対して能力を使用しました！`);
-          }
-        }
+        const rawT = invisibleUids.has(sa.target) ? null : actorTargets[sa.target];
+        const names = rawT ? rawT.split(',').map((id) => nextPlayers[id]?.name || '自分').join(' と ') : 'なし';
+        addPrivate(sa.uid, `📰 ${room.day}日目夜：${nextPlayers[sa.target]?.name} の行動先 → 【${names}】`);
+        nightLogEntries.push(`📰 ${nextPlayers[sa.uid]?.name}（記者）が ${nextPlayers[sa.target]?.name} を取材 → 対象:${names}`);
       }
     });
 
+    // 4. 占い・護衛
     const guardedUids = new Set();
     Object.values(roleActs).forEach((ra) => {
       if (jailedUids.has(ra.uid) || !nextPlayers[ra.uid]?.alive) return;
-      if (ra.action === 'guard' && ra.target && !invisibleUids.has(ra.target)) guardedUids.add(ra.target);
+      if (ra.action === 'guard' && ra.target) {
+        if (!invisibleUids.has(ra.target)) guardedUids.add(ra.target);
+        nightLogEntries.push(`🛡️ ${nextPlayers[ra.uid]?.name}（狩人）が ${nextPlayers[ra.target]?.name} を護衛`);
+      }
       if (ra.action === 'divine' && ra.target) {
         if (!nextDivine[ra.uid]) nextDivine[ra.uid] = {};
         if (invisibleUids.has(ra.target)) {
           nextDivine[ra.uid][room.day] = { targetName: `${nextPlayers[ra.target]?.name}（気配消失）`, isWolf: false };
+          nightLogEntries.push(`🔮 ${nextPlayers[ra.uid]?.name}（占い師）が ${nextPlayers[ra.target]?.name} を占う → 透明人間で無効`);
         } else {
           const tp = nextPlayers[ra.target];
-          nextDivine[ra.uid][room.day] = { targetName: tp?.name, isWolf: tp?.role === 'werewolf' };
+          const isW = tp?.role === 'werewolf';
+          nextDivine[ra.uid][room.day] = { targetName: tp?.name, isWolf: isW };
+          nightLogEntries.push(`🔮 ${nextPlayers[ra.uid]?.name}（占い師）が ${tp?.name} を占う → ${isW ? '人狼' : '人間'}`);
         }
       }
     });
 
+    // 5. 人狼襲撃（陣営全体で1夜1人）
     const deadTonight = new Set();
     let bombVictimUid = null;
 
     const validWolfActs = Object.values(roleActs).filter((ra) => ra.action === 'attack' && !jailedUids.has(ra.uid) && nextPlayers[ra.uid]?.alive);
     const wolfAct = validWolfActs.pop();
-    if (wolfAct?.target && !invisibleUids.has(wolfAct.target) && !guardedUids.has(wolfAct.target)) {
+    if (wolfAct?.target) {
       const vp = nextPlayers[wolfAct.target];
-      if (vp?.alive) {
+      nightLogEntries.push(`🐺 人狼陣営（代表:${nextPlayers[wolfAct.uid]?.name}）が ${vp?.name} を襲撃`);
+      if (!invisibleUids.has(wolfAct.target) && !guardedUids.has(wolfAct.target) && vp?.alive) {
         if (vp.skill === 'tough_guy' && ROLES[vp.role]?.team === 'human') {
           nextPlayers[vp.uid] = { ...vp, toughPending: true };
           addPrivate(vp.uid, `💪 ${room.day}日目夜：人狼に襲撃されましたがタフガイの能力で耐えました！（本日の投票後に死亡します）`);
+          nightLogEntries.push(`💪 ${vp.name} が【タフガイ】で襲撃を耐えた`);
         } else {
           deadTonight.add(vp.uid);
           if (vp.skill === 'cursed_doll' && ROLES[vp.role]?.team === 'human') {
             nextCursedWolf = wolfAct.uid;
             addPrivate(wolfAct.uid, `🎎 呪いの人形の効果により、本日の昼の投票であなたの投票は無効化されます！`);
+            nightLogEntries.push(`🎎 ${vp.name} の【呪いの人形】が発動し、${nextPlayers[wolfAct.uid]?.name} の翌日投票が無効に`);
           }
           if (vp.skill === 'bomber') bombVictimUid = vp.uid;
         }
+      } else {
+        nightLogEntries.push(`✨ 襲撃は護衛または透明人間により阻止された`);
       }
     }
 
+    // 6. 暗殺者 & 別班
     Object.values(skillActs).forEach((sa) => {
       if (jailedUids.has(sa.uid) || !nextPlayers[sa.uid]?.alive) return;
       if (sa.skill === 'assassin' || sa.skill === 'beppan') {
         nextPlayers[sa.uid] = { ...nextPlayers[sa.uid], skillUses: Math.max(0, nextPlayers[sa.uid].skillUses - 1) };
-        if (sa.target && !invisibleUids.has(sa.target) && nextPlayers[sa.target]?.alive) {
-          const tp = nextPlayers[sa.target];
+        const tp = nextPlayers[sa.target];
+        const label = sa.skill === 'beppan' ? '別班' : '暗殺者';
+        nightLogEntries.push(`🗡️ ${nextPlayers[sa.uid]?.name}（${label}）が ${tp?.name} を暗殺対象に選択`);
+        if (sa.target && !invisibleUids.has(sa.target) && tp?.alive) {
           deadTonight.add(tp.uid);
           if (sa.skill === 'beppan' && ROLES[tp.role]?.team === 'human') {
             deadTonight.add(sa.uid);
             addPrivate(sa.uid, `⚠️ 市民陣営（${tp.name}）を誤って暗殺したため、別班のペナルティにより自決しました。`);
+            nightLogEntries.push(`⚠️ ${nextPlayers[sa.uid]?.name}（別班）が市民陣営を誤射し自決`);
           }
         }
       }
     });
 
+    // 7. 医者蘇生
     Object.values(skillActs).forEach((sa) => {
       if (sa.skill === 'doctor' && !jailedUids.has(sa.uid) && nextPlayers[sa.uid]?.alive) {
         nextPlayers[sa.uid] = { ...nextPlayers[sa.uid], skillUses: Math.max(0, nextPlayers[sa.uid].skillUses - 1) };
+        const tp = nextPlayers[sa.target];
         if (sa.target && deadTonight.has(sa.target)) {
           deadTonight.delete(sa.target);
           if (bombVictimUid === sa.target) bombVictimUid = null;
-          addPrivate(sa.uid, `💉 ${room.day}日目夜：見事 ${nextPlayers[sa.target]?.name} の蘇生に成功しました！`);
+          addPrivate(sa.uid, `💉 ${room.day}日目夜：見事 ${tp?.name} の蘇生に成功しました！`);
+          nightLogEntries.push(`💉 ${nextPlayers[sa.uid]?.name}（医者）が ${tp?.name} の蘇生に成功！`);
+        } else {
+          nightLogEntries.push(`💉 ${nextPlayers[sa.uid]?.name}（医者）が ${tp?.name} を治療（対象外）`);
         }
       }
     });
@@ -640,6 +685,7 @@ export default function App() {
       }
     });
 
+    // 8. 泥棒・催眠術師
     Object.values(skillActs).forEach((sa) => {
       if (jailedUids.has(sa.uid) || !nextPlayers[sa.uid]?.alive) return;
       if (sa.skill === 'thief' && sa.target && !invisibleUids.has(sa.target)) {
@@ -651,9 +697,11 @@ export default function App() {
           nextPlayers[sa.target] = { ...tp, skill: null, skillUses: 0 };
           addPrivate(sa.uid, `🕵️ ${tp.name} からスキル「${SKILLS[stolen].name}」を盗みました！`);
           addPrivate(sa.target, `⚠️ 泥棒にスキル「${SKILLS[stolen].name}」を盗まれました！`);
+          nightLogEntries.push(`🕵️ ${nextPlayers[sa.uid]?.name}（泥棒）が ${tp.name} から【${SKILLS[stolen].name}】を強奪`);
         } else {
           nextPlayers[sa.uid] = { ...nextPlayers[sa.uid], skillUses: 0 };
           addPrivate(sa.uid, `🕵️ 泥棒を発動しましたが、相手はスキルを持っていませんでした。`);
+          nightLogEntries.push(`🕵️ ${nextPlayers[sa.uid]?.name}（泥棒）が ${tp?.name} を狙うもスキルなし`);
         }
       }
       if (sa.skill === 'hypnotist' && sa.target && sa.target2 && !invisibleUids.has(sa.target) && !invisibleUids.has(sa.target2)) {
@@ -667,6 +715,7 @@ export default function App() {
           nextPlayers[p2.uid] = { ...p2, skill: s1, skillUses: u1 };
           addPrivate(p1.uid, `🌀 催眠術師によりスキルが入れ替わりました！現在のスキル：${s2 ? SKILLS[s2].name : 'なし'}`);
           addPrivate(p2.uid, `🌀 催眠術師によりスキルが入れ替わりました！現在のスキル：${s1 ? SKILLS[s1].name : 'なし'}`);
+          nightLogEntries.push(`🌀 ${nextPlayers[sa.uid]?.name}（催眠術師）が ${p1.name} と ${p2.name} のスキルを入替`);
         }
       }
     });
@@ -675,10 +724,13 @@ export default function App() {
       ? `朝になると、${deadNames.join(' と ')} が無残な姿で発見されました…`
       : '昨晩は誰も死亡しませんでした（平和な朝）。';
     announcements.push(summary);
+    nightLogEntries.push(`☀️ 結果：${summary}`);
+
+    const nextLogs = [...(room.gameLogs || []), { title: `${room.day}日目・夜の行動と結果`, entries: nightLogEntries }];
 
     if (bombVictimUid && !nextPlayers[bombVictimUid]?.alive) {
       await updateDoc(doc(db, 'rooms', roomId), {
-        players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs,
+        players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, gameLogs: nextLogs,
         lastNightSummary: summary, publicAnnouncements: announcements, cursedWolfUid: nextCursedWolf,
         pendingBombUid: bombVictimUid, pendingBombNext: 'day', phase: 'bomb_revenge',
       });
@@ -687,8 +739,8 @@ export default function App() {
 
     const win = checkWin(nextPlayers);
     await updateDoc(doc(db, 'rooms', roomId), win
-      ? { players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, lastNightSummary: summary, publicAnnouncements: announcements, winner: win, phase: 'result' }
-      : { players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, lastNightSummary: summary, publicAnnouncements: announcements, cursedWolfUid: nextCursedWolf, day: (room.day || 1) + 1, votes: {}, nightActions: {}, nightSkillActions: {}, phase: 'day' }
+      ? { players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, gameLogs: nextLogs, lastNightSummary: summary, publicAnnouncements: announcements, winner: win, phase: 'result' }
+      : { players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, gameLogs: nextLogs, lastNightSummary: summary, publicAnnouncements: announcements, cursedWolfUid: nextCursedWolf, day: (room.day || 1) + 1, votes: {}, nightActions: {}, nightSkillActions: {}, phase: 'day' }
     );
   };
 
@@ -698,8 +750,8 @@ export default function App() {
     setControlUid('');
     updateDoc(doc(db, 'rooms', roomId), {
       phase: 'lobby', day: 1, players: rp, votes: {}, nightActions: {}, nightSkillActions: {},
-      divineResults: {}, mediumResults: [], privateLogs: {}, publicAnnouncements: [],
-      pendingExecUid: null, pendingBombUid: null, cursedWolfUid: null, lastNightSummary: '', lastExecuted: null, winner: null,
+      divineResults: {}, mediumResults: [], privateLogs: {}, publicAnnouncements: [], gameLogs: [],
+      pendingExecUid: null, pendingBombUid: null, pendingVoteLogs: [], cursedWolfUid: null, lastNightSummary: '', lastExecuted: null, winner: null,
     });
     setMemos({});
   };
@@ -714,7 +766,7 @@ export default function App() {
               <Moon className="w-8 h-8" />
             </div>
             <h1 className="text-3xl font-extrabold bg-gradient-to-r from-indigo-400 via-purple-400 to-rose-400 bg-clip-text text-transparent">秒速人狼・スキル版</h1>
-            <p className="text-sm text-slate-400">全17スキル＋Bot人数調整搭載</p>
+            <p className="text-sm text-slate-400">全17スキル＋詳細ログ・Bot調整搭載</p>
           </div>
           {err && <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-sm flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{err}</div>}
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
@@ -753,7 +805,6 @@ export default function App() {
           </div>
           {err && <div className="p-3 rounded-xl bg-rose-500/15 text-rose-300 text-sm">{err}</div>}
 
-          {/* 参加者＋Bot追加パネル */}
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div className="font-bold text-sm">参加者 ({players.length}人 {botCount > 0 && `/ うちBot ${botCount}人`})</div>
@@ -912,15 +963,15 @@ export default function App() {
     );
   }
 
-  // --- 4. 結果画面 ---
+  // --- 4. 結果画面（全役職・スキル ＋ 1日目〜最終日の完全ログ公開） ---
   if (room.phase === 'result') {
     const winTitle = room.winner === 'beppan' ? '別班陣営の単独勝利（横取り）！' : room.winner === 'human' ? '人間陣営の勝利！' : '人狼陣営の勝利！';
     const winStyle = room.winner === 'beppan' ? 'bg-amber-500/15 border-amber-500/40 text-amber-400' : room.winner === 'human' ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400' : 'bg-rose-500/15 border-rose-500/40 text-rose-400';
     const avengerMvps = players.filter((p) => p.skill === 'avenger' && p.alive && p.nemesisDeadBeforeMe);
 
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 p-4 flex items-center justify-center">
-        <div className="w-full max-w-md space-y-5">
+      <div className="min-h-screen bg-slate-950 text-slate-100 p-4 pb-16">
+        <div className="w-full max-w-md mx-auto space-y-5">
           <div className={`p-6 rounded-3xl border text-center space-y-2 ${winStyle}`}>
             <Award className="w-12 h-12 mx-auto" />
             <h1 className="text-2xl font-black">{winTitle}</h1>
@@ -930,7 +981,10 @@ export default function App() {
               </div>
             ))}
           </div>
+
+          {/* プレイヤー最終配役・スキル一覧 */}
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+            <div className="font-bold text-sm text-slate-300">最終配役・スキル一覧</div>
             {players.map((p) => {
               const r = ROLES[p.role] || ROLES.villager;
               const s = p.skill ? SKILLS[p.skill] : null;
@@ -945,6 +999,26 @@ export default function App() {
               );
             })}
           </div>
+
+          {/* 1日目〜最終日までの完全行動・投票ログ */}
+          {(room.gameLogs || []).length > 0 && (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="font-bold text-sm text-indigo-300 flex items-center gap-1.5">
+                <ScrollText className="w-4 h-4" />全日程の投票・行動完全ログ
+              </div>
+              <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
+                {room.gameLogs.map((block, idx) => (
+                  <div key={idx} className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1 text-xs">
+                    <div className="font-bold text-amber-400 border-b border-slate-800 pb-1">{block.title}</div>
+                    {(block.entries || []).map((line, lIdx) => (
+                      <div key={lIdx} className="text-slate-300 leading-relaxed">{line}</div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {isHost && <button onClick={backLobby} className="w-full py-4 rounded-2xl bg-indigo-600 font-bold text-white flex items-center justify-center gap-2"><RotateCcw className="w-5 h-5" />ロビーに戻る</button>}
         </div>
       </div>
@@ -964,7 +1038,6 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-4 pb-24">
       <div className="max-w-md mx-auto space-y-4">
-        {/* ホスト専用：Botデバッグ・視点切替バー */}
         {isHost && hasBots && (
           <div className="p-2.5 rounded-xl bg-purple-500/15 border border-purple-500/40 space-y-2 text-xs">
             <div className="flex items-center justify-between gap-2">
@@ -985,7 +1058,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ヘッダー */}
         <div className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-2xl px-4 py-3">
           <div className="flex items-center gap-2 font-extrabold text-sm">
             {room.phase === 'night' ? <Moon className="w-5 h-5 text-indigo-400" /> : <Sun className="w-5 h-5 text-amber-400" />}
@@ -1094,7 +1166,7 @@ export default function App() {
           </div>
         )}
 
-        {/* === フェーズ：処刑決定直後の介入（弁護士・モノマネ師） === */}
+        {/* === フェーズ：処刑決定直後の介入 === */}
         {room.phase === 'post_exec' && (
           <div className="bg-slate-900 border border-amber-500/40 rounded-2xl p-4 space-y-3 text-center">
             <div className="text-xs text-amber-400 font-bold">処刑対象が決定しました</div>
