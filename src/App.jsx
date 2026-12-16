@@ -47,7 +47,7 @@ const SKILLS = {
   invisible: { id: 'invisible', name: '透明人間', stars: 2, humanOnly: false, uses: 1, timing: 'night', targetMode: 'self', icon: Eye, desc: '【1回/夜】気配を消し、その晩の襲撃・占い・暗殺・封印などあらゆる対象から外れる。' },
   bomber: { id: 'bomber', name: '爆弾魔', stars: 2, humanOnly: false, uses: 1, timing: 'death_revenge', targetMode: 'single', icon: Bomb, desc: '【死亡時】処刑または襲撃で死亡した際、指定した1人を道連れにする。' },
   jailer: { id: 'jailer', name: '看守', stars: 2, humanOnly: false, uses: 2, timing: 'night', targetMode: 'single', icon: Lock, desc: '【2回/夜】1人を指定し、その晩の役職能力およびスキル発動を完全に封じる。' },
-  avenger: { id: 'avenger', name: '復讐者', stars: 2, humanOnly: false, uses: 0, timing: 'passive', targetMode: 'none', icon: Target, desc: '【常時】開始時にランダムで「宿敵」が決定。宿敵が自分より先に死亡＋決着まで生存で単独MVP。' },
+  avenger: { id: 'avenger', name: '復讐者', stars: 2, humanOnly: false, uses: 0, timing: 'passive', targetMode: 'none', icon: Target, desc: '【常時】開始時にランダムで「宿敵」が決定。宿敵が自分より先に死亡していなければ、陣営が勝っても敗北（負け）になる。' },
 
   // ★
   detective: { id: 'detective', name: '探偵', stars: 1, humanOnly: false, uses: 99, timing: 'night', targetMode: 'single', icon: Search, desc: '【毎晩】1人を指定し、その晩に何らかの行動を起こしたか（YES/NO）を知る。' },
@@ -167,7 +167,7 @@ export default function App() {
         allowConsecutiveGuard: false,
         skillsEnabled: true,
         enabledSkills: ALL_SKILL_KEYS,
-        players: { [user.uid]: { uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, bossUid: null, toughPending: false, lastGuardedUid: null, ready: false, joinedAt: Date.now() } },
+        players: { [user.uid]: { uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null, ready: false, joinedAt: Date.now() } },
         votes: {}, nightActions: {}, nightSkillActions: {}, divineResults: {}, mediumResults: [],
         privateLogs: {}, publicAnnouncements: [], gameLogs: [],
         pendingExecUid: null, pendingBombUid: null, pendingBombNext: null,
@@ -191,7 +191,7 @@ export default function App() {
       const d = snap.data();
       if (d.phase !== 'lobby' && !d.players?.[user.uid]) { setErr('すでにゲームが進行中です'); setLoading(false); return; }
       if (!d.players?.[user.uid]) {
-        await updateDoc(ref, { [`players.${user.uid}`]: { uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, bossUid: null, toughPending: false, lastGuardedUid: null, ready: false, joinedAt: Date.now() } });
+        await updateDoc(ref, { [`players.${user.uid}`]: { uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null, ready: false, joinedAt: Date.now() } });
       }
       setRoomId(codeIn); sessionStorage.setItem('jinroh_room', codeIn);
     } catch { setErr('入室に失敗しました'); }
@@ -210,7 +210,7 @@ export default function App() {
       usedNames.add(botName);
       updates[`players.${botUid}`] = {
         uid: botUid, name: botName, isBot: true, alive: true, role: null, skill: null,
-        skillUses: 0, nemesisUid: null, bossUid: null, toughPending: false, lastGuardedUid: null, ready: true, joinedAt: Date.now() + i,
+        skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null, ready: true, joinedAt: Date.now() + i,
       };
     }
     await updateDoc(doc(db, 'rooms', roomId), updates);
@@ -1135,15 +1135,40 @@ export default function App() {
   if (room.phase === 'result') {
     const winTitle = room.winner === 'beppan' ? '別班陣営の単独勝利（横取り）！' : room.winner === 'human' ? '人間陣営の勝利！' : '人狼陣営の勝利！';
     const winStyle = room.winner === 'beppan' ? 'bg-amber-950/60 border-amber-500/60 text-amber-300' : room.winner === 'human' ? 'bg-emerald-950/60 border-emerald-500/60 text-emerald-300' : 'bg-red-950/70 border-red-600/60 text-red-400';
-    const avengerMvps = players.filter((p) => p.skill === 'avenger' && p.alive && p.nemesisDeadBeforeMe);
+
+    // 各プレイヤーの個人勝敗判定
+    const isPlayerWin = (p) => {
+      let teamWon = false;
+      if (p.skill === 'beppan') {
+        teamWon = room.winner === 'beppan';
+      } else if (ROLES[p.role]?.team === 'human') {
+        teamWon = room.winner === 'human';
+      } else {
+        // werewolves & madman
+        teamWon = room.winner === 'wolf';
+      }
+      // 復讐者：宿敵が自分より先に死亡していなければ強制敗北
+      if (p.skill === 'avenger' && !p.nemesisDeadBeforeMe) {
+        return false;
+      }
+      return teamWon;
+    };
 
     const renderResultRow = (p) => {
       const r = ROLES[p.role] || ROLES.villager;
       const s = p.skill ? SKILLS[p.skill] : null;
+      const won = isPlayerWin(p);
+      const avengerFailed = p.skill === 'avenger' && !p.nemesisDeadBeforeMe;
       return (
         <div key={p.uid} className="flex items-center justify-between p-2.5 rounded-xl bg-black/60 border border-stone-800/80 text-xs">
-          <span className={!p.alive ? 'line-through text-stone-500' : 'font-bold text-sm text-stone-100'}>{p.name}</span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${won ? 'bg-emerald-900/80 text-emerald-300 border border-emerald-700/60' : 'bg-red-950/80 text-red-300 border border-red-800/60'}`}>
+              {won ? '勝' : '負'}
+            </span>
+            <span className={!p.alive ? 'line-through text-stone-500 truncate' : 'font-bold text-sm text-stone-100 truncate'}>{p.name}</span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {avengerFailed && <span className="text-[10px] text-red-400 font-bold">（復讐失敗）</span>}
             {s && <span className="px-2 py-0.5 rounded bg-amber-950/80 border border-amber-700/50 text-amber-300 font-bold">{renderStars(s.stars)}【{s.name}】</span>}
             <span className={`font-bold ${r.color}`}>{r.name}</span>
           </div>
@@ -1159,15 +1184,10 @@ export default function App() {
               <Award className="w-12 h-12 mx-auto" />
               <div className="text-[11px] tracking-[0.3em] opacity-80">GAME SET</div>
               <h1 className="text-2xl font-serif font-black tracking-wide">{winTitle}</h1>
-              {avengerMvps.map((m) => (
-                <div key={m.uid} className="mt-2 p-2 rounded-xl bg-purple-950/70 border border-purple-500/50 text-purple-200 text-xs font-bold">
-                  🏆 復讐者MVP達成：{m.name}（宿敵 {room.players[m.nemesisUid]?.name} を撃破＆生存）
-                </div>
-              ))}
             </div>
 
             <div className="bg-stone-950/85 border border-stone-800 rounded-2xl p-4 space-y-3">
-              <div className="font-serif font-bold text-sm text-amber-200">最終配役・秘術一覧</div>
+              <div className="font-serif font-bold text-sm text-amber-200">最終配役・勝敗一覧</div>
               <div className="space-y-1.5">
                 <div className="text-xs font-bold text-emerald-400">🟢 生存者（{alive.length}人）</div>
                 {alive.length > 0 ? alive.map(renderResultRow) : <div className="text-xs text-stone-500 pl-2">なし</div>}
