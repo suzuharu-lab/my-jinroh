@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously, onAuthStateChanged, setPersistence, browserSessionPersistence } from 'firebase/auth';
 import { getFirestore, doc, setDoc, getDoc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { Users, Moon, Sun, Shield, Eye, Skull, Award, Copy, Check, Play, RotateCcw, Crown, BookOpen, UserCheck, AlertCircle, Sparkles, LogOut, ChevronRight, Zap, Scale, Bomb, Crosshair, Ghost, Lock, Newspaper, Search, HeartPulse, Gavel, Repeat, Hand, Target, Bot, UserPlus, Trash2, ScrollText } from 'lucide-react';
+import { Users, Moon, Sun, Shield, Eye, Skull, Award, Copy, Check, Play, RotateCcw, Crown, BookOpen, UserCheck, AlertCircle, Sparkles, LogOut, ChevronRight, Zap, Scale, Bomb, Crosshair, Ghost, Lock, Newspaper, Search, HeartPulse, Gavel, Repeat, Hand, Target, Bot, UserPlus, Trash2, ScrollText, Briefcase } from 'lucide-react';
 
 const firebaseConfig = {
   apiKey: "AIzaSyDkvheZABNxTaIDZHB5fLD-B_E87XrzJPA",
@@ -27,27 +27,37 @@ const ROLES = {
   madman: { id: 'madman', name: '裏切り者', team: 'wolf_side', color: 'text-orange-400', bg: 'bg-orange-500/15', border: 'border-orange-500/30', icon: UserCheck, desc: '人狼陣営の味方をする人間です。占い・霊媒では「人間」と出ます。', action: null },
 };
 
+// stars: 5=4試合に1回(最大1人), 3=3試合に1回(最大1人), 2=毎試合1人のみ, 1=何人でも
 const SKILLS = {
-  dictator: { id: 'dictator', name: '独裁者', humanOnly: true, uses: 1, timing: 'day', targetMode: 'single', icon: Gavel, desc: '【1回/昼】議論を強制終了し、投票なしで1人を即座に処刑する。（市民陣営限定）' },
-  thief: { id: 'thief', name: '泥棒', humanOnly: false, uses: 1, timing: 'night', targetMode: 'single', icon: Hand, desc: '【1回/夜】1人を指定し、その人のスキルカードを奪って自分のものにする。' },
-  hypnotist: { id: 'hypnotist', name: '催眠術師', humanOnly: false, uses: 1, timing: 'night', targetMode: 'double', icon: Repeat, desc: '【1回/夜】2人を指定し、その2人のスキルカードを強制的に入れ替える。' },
-  avenger: { id: 'avenger', name: '復讐者', humanOnly: false, uses: 0, timing: 'passive', targetMode: 'none', icon: Target, desc: '【常時】開始時にランダムで「宿敵」が決定。宿敵が自分より先に死亡＋決着まで生存で単独MVP。' },
-  cursed_doll: { id: 'cursed_doll', name: '呪いの人形', humanOnly: true, uses: 0, timing: 'passive', targetMode: 'none', icon: Ghost, desc: '【常時】人狼に襲撃死すると、翌日昼の投票で襲撃した人狼1人の投票が無効になる。（市民陣営限定）' },
-  invisible: { id: 'invisible', name: '透明人間', humanOnly: false, uses: 1, timing: 'night', targetMode: 'self', icon: Eye, desc: '【1回/夜】気配を消し、その晩の襲撃・占い・暗殺・封印などあらゆる対象から外れる。' },
-  mimic: { id: 'mimic', name: 'モノマネ師', humanOnly: false, uses: 1, timing: 'post_exec', targetMode: 'none', icon: Sparkles, desc: '【1回/処刑後】昼に処刑された人のスキルカードをコピーして自分のものにする。' },
-  tough_guy: { id: 'tough_guy', name: 'タフガイ', humanOnly: true, uses: 0, timing: 'passive', targetMode: 'none', icon: Shield, desc: '【常時】人狼に襲撃されてもすぐには死なず、翌日の投票後に死亡する。（市民陣営限定）' },
-  bomber: { id: 'bomber', name: '爆弾魔', humanOnly: false, uses: 1, timing: 'death_revenge', targetMode: 'single', icon: Bomb, desc: '【死亡時】処刑または襲撃で死亡した際、指定した1人を道連れにする。' },
-  assassin: { id: 'assassin', name: '暗殺者', humanOnly: true, uses: 1, timing: 'night', targetMode: 'single', icon: Crosshair, desc: '【1回/夜】指定した1人を護衛を貫通して確実に暗殺する。（市民陣営限定）' },
-  lawyer: { id: 'lawyer', name: '弁護士', humanOnly: true, uses: 1, timing: 'post_exec', targetMode: 'none', icon: Scale, desc: '【1回/処刑後】処刑決定直後に「異議あり！」でその日の処刑を無効にする。（市民陣営限定）' },
-  mayor: { id: 'mayor', name: '市長', humanOnly: true, uses: 0, timing: 'passive', targetMode: 'none', icon: Crown, desc: '【常時】昼の投票時、自分の投票が「2票分」としてカウントされる。（市民陣営限定）' },
-  doctor: { id: 'doctor', name: '医者', humanOnly: false, uses: 1, timing: 'night', targetMode: 'single', icon: HeartPulse, desc: '【1回/夜】勘で1人を指定し、その晩に襲撃か暗殺で死亡していれば翌朝蘇生させる。' },
-  jailer: { id: 'jailer', name: '看守', humanOnly: false, uses: 2, timing: 'night', targetMode: 'single', icon: Lock, desc: '【2回/夜】1人を指定し、その晩の役職能力およびスキル発動を完全に封じる。' },
-  reporter: { id: 'reporter', name: '記者', humanOnly: false, uses: 1, timing: 'night', targetMode: 'single', icon: Newspaper, desc: '【1回/夜】1人を指定し、その晩「誰に能力を使ったか」をGMから教えてもらえる。' },
-  detective: { id: 'detective', name: '探偵', humanOnly: false, uses: 99, timing: 'night', targetMode: 'single', icon: Search, desc: '【毎晩】1人を指定し、その晩に何らかの行動を起こしたか（YES/NO）を知る。' },
-  beppan: { id: 'beppan', name: '別班', humanOnly: false, uses: 2, timing: 'night', targetMode: 'single', icon: Crosshair, desc: '【陣営変化・2回/夜】別班陣営（単独勝利）になる。護衛貫通暗殺を持つが市民陣営を撃つと自決。人狼全滅時に生存で勝利横取り。' },
+  // ★★★★★ (4試合に1回 = 25%で1人)
+  beppan: { id: 'beppan', name: '別班', stars: 5, humanOnly: false, uses: 2, timing: 'night', targetMode: 'single', icon: Crosshair, desc: '【陣営変化・2回/夜】別班陣営（単独勝利）になる。護衛貫通暗殺を持つが市民陣営を撃つと自決。人狼全滅時に生存で勝利横取り。' },
+
+  // ★★★ (3試合に1回 = 約33.3%で1人)
+  assassin: { id: 'assassin', name: '暗殺者', stars: 3, humanOnly: true, uses: 1, timing: 'night', targetMode: 'single', icon: Crosshair, desc: '【1回/夜】指定した1人を護衛を貫通して確実に暗殺する。（市民陣営限定）' },
+  dictator: { id: 'dictator', name: '独裁者', stars: 3, humanOnly: true, uses: 1, timing: 'day', targetMode: 'single', icon: Gavel, desc: '【1回/昼】議論を強制終了し、投票なしで1人を即座に処刑する。（市民陣営限定）' },
+
+  // ★★ (1試合に1人のみ)
+  lawyer: { id: 'lawyer', name: '弁護士', stars: 2, humanOnly: true, uses: 1, timing: 'post_exec', targetMode: 'none', icon: Scale, desc: '【1回/処刑後】処刑決定直後に「異議あり！」でその日の処刑を無効にする。（市民陣営限定）' },
+  doctor: { id: 'doctor', name: '医者', stars: 2, humanOnly: false, uses: 1, timing: 'night', targetMode: 'single', icon: HeartPulse, desc: '【1回/夜】勘で1人を指定し、その晩に襲撃か暗殺で死亡していれば翌朝蘇生させる。' },
+  mimic: { id: 'mimic', name: 'モノマネ師', stars: 2, humanOnly: false, uses: 1, timing: 'post_exec', targetMode: 'none', icon: Sparkles, desc: '【1回/処刑後】昼に処刑された人のスキルカードをコピーして自分のものにする。' },
+  hypnotist: { id: 'hypnotist', name: '催眠術師', stars: 2, humanOnly: false, uses: 1, timing: 'night', targetMode: 'double', icon: Repeat, desc: '【1回/夜】2人を指定し、その2人のスキルカードを強制的に入れ替える。' },
+  tough_guy: { id: 'tough_guy', name: 'タフガイ', stars: 2, humanOnly: true, uses: 0, timing: 'passive', targetMode: 'none', icon: Shield, desc: '【常時】人狼に襲撃されてもすぐには死なず、翌日の投票後に死亡する。（市民陣営限定）' },
+  mayor: { id: 'mayor', name: '社長', stars: 2, humanOnly: true, uses: 0, timing: 'passive', targetMode: 'none', icon: Crown, desc: '【常時】昼の投票時、自分の投票が「2票分」としてカウントされる。（市民陣営限定）' },
+  thief: { id: 'thief', name: '泥棒', stars: 2, humanOnly: false, uses: 1, timing: 'night', targetMode: 'single', icon: Hand, desc: '【1回/夜】1人を指定し、その人のスキルカードを奪って自分のものにする。' },
+  invisible: { id: 'invisible', name: '透明人間', stars: 2, humanOnly: false, uses: 1, timing: 'night', targetMode: 'self', icon: Eye, desc: '【1回/夜】気配を消し、その晩の襲撃・占い・暗殺・封印などあらゆる対象から外れる。' },
+  bomber: { id: 'bomber', name: '爆弾魔', stars: 2, humanOnly: false, uses: 1, timing: 'death_revenge', targetMode: 'single', icon: Bomb, desc: '【死亡時】処刑または襲撃で死亡した際、指定した1人を道連れにする。' },
+  jailer: { id: 'jailer', name: '看守', stars: 2, humanOnly: false, uses: 2, timing: 'night', targetMode: 'single', icon: Lock, desc: '【2回/夜】1人を指定し、その晩の役職能力およびスキル発動を完全に封じる。' },
+  avenger: { id: 'avenger', name: '復讐者', stars: 2, humanOnly: false, uses: 0, timing: 'passive', targetMode: 'none', icon: Target, desc: '【常時】開始時にランダムで「宿敵」が決定。宿敵が自分より先に死亡＋決着まで生存で単独MVP。' },
+
+  // ★ (何人でも出現・重複あり)
+  detective: { id: 'detective', name: '探偵', stars: 1, humanOnly: false, uses: 99, timing: 'night', targetMode: 'single', icon: Search, desc: '【毎晩】1人を指定し、その晩に何らかの行動を起こしたか（YES/NO）を知る。' },
+  reporter: { id: 'reporter', name: '記者', stars: 1, humanOnly: false, uses: 1, timing: 'night', targetMode: 'single', icon: Newspaper, desc: '【1回/夜】1人を指定し、その晩「誰に能力を使ったか」をGMから教えてもらえる。' },
+  cursed_doll: { id: 'cursed_doll', name: '呪いの人形', stars: 1, humanOnly: true, uses: 0, timing: 'passive', targetMode: 'none', icon: Ghost, desc: '【常時】人狼に襲撃死すると、翌日昼の投票で襲撃した人狼1人の投票が無効になる。（市民陣営限定）' },
+  salaryman: { id: 'salaryman', name: 'サラリーマン', stars: 1, humanOnly: true, uses: 0, timing: 'passive', targetMode: 'none', icon: Briefcase, desc: '【常時】開始時に「社長」が誰か分かる（社長からは誰がサラリーマンか分からない）。（市民陣営限定）' },
 };
 
 const ALL_SKILL_KEYS = Object.keys(SKILLS);
+const renderStars = (n) => '★'.repeat(n);
 const MARKS = ['', '⚪︎白', '⚫︎黒', '▲怪', '占', '霊', '狩', '別'];
 const BOT_NAMES = ['アキラ', 'ユイ', 'レン', 'ミオ', 'カイト', 'サクラ', 'ハルト', 'ナナ', 'ソウタ', 'リコ', 'コウタ', 'ユウ', 'メイ', 'ダイキ', 'アオイ', 'ヒナタ', 'ツバサ', 'カナデ'];
 const genCode = () => Math.floor(1000 + Math.random() * 9000).toString();
@@ -136,7 +146,7 @@ export default function App() {
         allowConsecutiveGuard: false,
         skillsEnabled: true,
         enabledSkills: ALL_SKILL_KEYS,
-        players: { [user.uid]: { uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, toughPending: false, lastGuardedUid: null, ready: false, joinedAt: Date.now() } },
+        players: { [user.uid]: { uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, bossUid: null, toughPending: false, lastGuardedUid: null, ready: false, joinedAt: Date.now() } },
         votes: {}, nightActions: {}, nightSkillActions: {}, divineResults: {}, mediumResults: [],
         privateLogs: {}, publicAnnouncements: [], gameLogs: [],
         pendingExecUid: null, pendingBombUid: null, pendingBombNext: null,
@@ -160,7 +170,7 @@ export default function App() {
       const d = snap.data();
       if (d.phase !== 'lobby' && !d.players?.[user.uid]) { setErr('すでにゲームが進行中です'); setLoading(false); return; }
       if (!d.players?.[user.uid]) {
-        await updateDoc(ref, { [`players.${user.uid}`]: { uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, toughPending: false, lastGuardedUid: null, ready: false, joinedAt: Date.now() } });
+        await updateDoc(ref, { [`players.${user.uid}`]: { uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, bossUid: null, toughPending: false, lastGuardedUid: null, ready: false, joinedAt: Date.now() } });
       }
       setRoomId(codeIn); sessionStorage.setItem('jinroh_room', codeIn);
     } catch { setErr('入室に失敗しました'); }
@@ -179,7 +189,7 @@ export default function App() {
       usedNames.add(botName);
       updates[`players.${botUid}`] = {
         uid: botUid, name: botName, isBot: true, alive: true, role: null, skill: null,
-        skillUses: 0, nemesisUid: null, toughPending: false, lastGuardedUid: null, ready: true, joinedAt: Date.now() + i,
+        skillUses: 0, nemesisUid: null, bossUid: null, toughPending: false, lastGuardedUid: null, ready: true, joinedAt: Date.now() + i,
       };
     }
     await updateDoc(doc(db, 'rooms', roomId), updates);
@@ -219,35 +229,56 @@ export default function App() {
     const shuffledRoles = shuffle(roleDeck);
 
     const pool = room.skillsEnabled ? (room.enabledSkills || ALL_SKILL_KEYS) : [];
-    const humanSkills = shuffle(pool.filter((k) => SKILLS[k]?.humanOnly));
-    const anySkills = shuffle(pool.filter((k) => !SKILLS[k]?.humanOnly));
+    const assignedSkills = new Array(players.length).fill(null);
+
+    if (room.skillsEnabled && pool.length > 0) {
+      let unassigned = shuffle(players.map((_, i) => i));
+
+      const tryAssignOne = (candidateKeys, probability = 1) => {
+        if (unassigned.length === 0 || candidateKeys.length === 0) return;
+        if (Math.random() >= probability) return;
+        const pickedSkill = pickRandom(candidateKeys);
+        const needHuman = SKILLS[pickedSkill]?.humanOnly;
+        const targetPos = unassigned.findIndex((pIdx) => !needHuman || ROLES[shuffledRoles[pIdx]].team === 'human');
+        if (targetPos !== -1) {
+          const [pIdx] = unassigned.splice(targetPos, 1);
+          assignedSkills[pIdx] = pickedSkill;
+        }
+      };
+
+      // ★★★★★ (4試合に1回 = 25%で1人)
+      tryAssignOne(pool.filter((k) => SKILLS[k]?.stars === 5), 1 / 4);
+      // ★★★ (3試合に1回 = 約33.3%で1人)
+      tryAssignOne(pool.filter((k) => SKILLS[k]?.stars === 3), 1 / 3);
+      // ★★ (1試合に1人のみ = 100%で1人)
+      tryAssignOne(pool.filter((k) => SKILLS[k]?.stars === 2), 1);
+
+      // ★ (残りの全員に重複ありで配布)
+      const star1Pool = pool.filter((k) => SKILLS[k]?.stars === 1);
+      unassigned.forEach((pIdx) => {
+        const isHuman = ROLES[shuffledRoles[pIdx]].team === 'human';
+        const valid = star1Pool.filter((k) => !SKILLS[k].humanOnly || isHuman);
+        if (valid.length > 0) {
+          assignedSkills[pIdx] = pickRandom(valid);
+        }
+      });
+    }
 
     const nextPlayers = {};
     players.forEach((p, idx) => {
       const rKey = shuffledRoles[idx];
-      const isHumanTeam = ROLES[rKey].team === 'human';
-      let chosenSkill = null;
-      if (room.skillsEnabled && pool.length > 0) {
-        if (isHumanTeam && humanSkills.length > 0 && Math.random() < 0.5) {
-          chosenSkill = humanSkills.pop();
-        } else if (anySkills.length > 0) {
-          chosenSkill = anySkills.pop();
-        } else if (isHumanTeam && humanSkills.length > 0) {
-          chosenSkill = humanSkills.pop();
-        } else {
-          const fallback = pool.filter((k) => !SKILLS[k].humanOnly || isHumanTeam);
-          if (fallback.length > 0) chosenSkill = fallback[Math.floor(Math.random() * fallback.length)];
-        }
-      }
+      const chosenSkill = assignedSkills[idx];
       nextPlayers[p.uid] = {
         ...p, alive: true, role: rKey, skill: chosenSkill,
         skillUses: chosenSkill ? SKILLS[chosenSkill].uses : 0,
-        nemesisUid: null, nemesisDeadBeforeMe: false, toughPending: false, lastGuardedUid: null,
+        nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null,
         ready: p.isBot ? true : false,
       };
     });
 
     const initLogs = [];
+    const bossPlayer = Object.values(nextPlayers).find((p) => p.skill === 'mayor');
+
     Object.values(nextPlayers).forEach((p) => {
       if (p.skill === 'avenger') {
         const others = Object.values(nextPlayers).filter((o) => o.uid !== p.uid);
@@ -255,6 +286,14 @@ export default function App() {
           const nem = pickRandom(others);
           nextPlayers[p.uid].nemesisUid = nem.uid;
           initLogs.push(`🎯 復讐者 ${p.name} の宿敵は ${nem.name} に決定`);
+        }
+      }
+      if (p.skill === 'salaryman') {
+        if (bossPlayer) {
+          nextPlayers[p.uid].bossUid = bossPlayer.uid;
+          initLogs.push(`💼 サラリーマン ${p.name} に社長（${bossPlayer.name}）の正体が伝達された`);
+        } else {
+          initLogs.push(`💼 サラリーマン ${p.name} が配置された（この村に社長は不在）`);
         }
       }
     });
@@ -368,8 +407,8 @@ export default function App() {
     Object.entries(mergedVotes).forEach(([voterUid, targetUid]) => {
       if (room.cursedWolfUid === voterUid) return;
       const vp = room.players[voterUid];
-      const isMayor = vp?.skill === 'mayor' && canUseSkill(vp);
-      const weight = isMayor ? 2 : 1;
+      const isBoss = vp?.skill === 'mayor' && canUseSkill(vp);
+      const weight = isBoss ? 2 : 1;
       counts[targetUid] = (counts[targetUid] || 0) + weight;
     });
 
@@ -776,7 +815,7 @@ export default function App() {
 
   const backLobby = () => {
     const rp = {};
-    players.forEach((p) => { rp[p.uid] = { ...p, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, toughPending: false, lastGuardedUid: null, ready: p.isBot ? true : false }; });
+    players.forEach((p) => { rp[p.uid] = { ...p, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null, ready: p.isBot ? true : false }; });
     setControlUid('');
     updateDoc(doc(db, 'rooms', roomId), {
       phase: 'lobby', day: 1, players: rp, votes: {}, nightActions: {}, nightSkillActions: {},
@@ -796,7 +835,7 @@ export default function App() {
               <Moon className="w-8 h-8" />
             </div>
             <h1 className="text-3xl font-extrabold bg-gradient-to-r from-indigo-400 via-purple-400 to-rose-400 bg-clip-text text-transparent">秒速人狼・スキル版</h1>
-            <p className="text-sm text-slate-400">全17スキル＋詳細ログ・Bot調整搭載</p>
+            <p className="text-sm text-slate-400">全18スキル（レアリティ制）＋詳細ログ搭載</p>
           </div>
           {err && <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-sm flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{err}</div>}
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
@@ -901,7 +940,7 @@ export default function App() {
 
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 font-bold text-sm"><Zap className="w-4 h-4 text-amber-400" />固有スキル配布（全員1枚）</div>
+              <div className="flex items-center gap-2 font-bold text-sm"><Zap className="w-4 h-4 text-amber-400" />固有スキル配布（★が多いほどレア）</div>
               {isHost ? (
                 <button onClick={() => updateDoc(doc(db, 'rooms', roomId), { skillsEnabled: !room.skillsEnabled })} className={`px-3 py-1 rounded-lg text-xs font-bold ${room.skillsEnabled ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400'}`}>
                   {room.skillsEnabled ? 'ON' : 'OFF'}
@@ -915,13 +954,19 @@ export default function App() {
                   <span>{showSkillSelect ? '▲ 閉じる' : '▼ 開く'}</span>
                 </button>
                 {showSkillSelect && (
-                  <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+                  <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
                     {ALL_SKILL_KEYS.map((sk) => {
                       const s = SKILLS[sk]; const active = enabledList.includes(sk);
+                      const starColor = s.stars >= 5 ? 'text-rose-400' : s.stars === 3 ? 'text-purple-400' : s.stars === 2 ? 'text-amber-400' : 'text-sky-400';
+                      const rateText = s.stars === 5 ? '4戦に1回' : s.stars === 3 ? '3戦に1回' : s.stars === 2 ? '毎戦1人' : '複数可';
                       return (
                         <div key={sk} onClick={() => isHost && toggleSkillPool(sk)} className={`p-2.5 rounded-xl border text-xs cursor-pointer ${active ? 'bg-amber-500/10 border-amber-500/40' : 'bg-slate-950 border-slate-800 opacity-50'}`}>
-                          <div className="flex justify-between font-bold text-slate-200">
-                            <span>【{s.name}】</span>
+                          <div className="flex justify-between items-center font-bold text-slate-200">
+                            <span className="flex items-center gap-1.5">
+                              <span className={`${starColor} font-mono`}>{renderStars(s.stars)}</span>
+                              <span>【{s.name}】</span>
+                              <span className="text-[10px] font-normal text-slate-400">({rateText})</span>
+                            </span>
                             <span className={active ? 'text-amber-400' : 'text-slate-500'}>{active ? '有効' : '除外'}</span>
                           </div>
                           <p className="text-slate-400 mt-1">{s.desc}</p>
@@ -950,6 +995,7 @@ export default function App() {
     const sk = me?.skill ? SKILLS[me.skill] : null;
     const wolves = me?.role === 'werewolf' ? players.filter((p) => p.role === 'werewolf' && p.uid !== activeUid) : [];
     const nemesis = me?.nemesisUid ? room.players[me.nemesisUid] : null;
+    const boss = me?.bossUid ? room.players[me.bossUid] : null;
 
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
@@ -979,7 +1025,9 @@ export default function App() {
 
               {sk && (
                 <div className="p-5 rounded-3xl border bg-amber-500/10 border-amber-500/40 text-center space-y-2">
-                  <div className="text-xs text-amber-400 font-bold flex items-center justify-center gap-1"><Zap className="w-3.5 h-3.5" />固有スキルカード</div>
+                  <div className="text-xs text-amber-400 font-bold flex items-center justify-center gap-1">
+                    <Zap className="w-3.5 h-3.5" />固有スキルカード（レア度：{renderStars(sk.stars)}）
+                  </div>
                   <div className="text-2xl font-black text-amber-300">【{sk.name}】</div>
                   <p className="text-xs text-slate-200 leading-relaxed">{sk.desc}</p>
                   {me.skill === 'beppan' && (
@@ -990,6 +1038,11 @@ export default function App() {
                   {me.skill === 'avenger' && nemesis && (
                     <div className="p-2 rounded-xl bg-purple-950/80 border border-purple-500/40 text-purple-200 text-xs font-bold">
                       🎯 あなたの宿敵：【{nemesis.name}】
+                    </div>
+                  )}
+                  {me.skill === 'salaryman' && (
+                    <div className="p-2 rounded-xl bg-sky-950/80 border border-sky-500/40 text-sky-200 text-xs font-bold">
+                      {boss ? `💼 この村の社長：【${boss.name}】（確定市民陣営）` : '💼 この村には「社長」がいません'}
                     </div>
                   )}
                 </div>
@@ -1022,7 +1075,7 @@ export default function App() {
         <div key={p.uid} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 text-xs">
           <span className={!p.alive ? 'line-through text-slate-500' : 'font-bold text-sm'}>{p.name}</span>
           <div className="flex items-center gap-2">
-            {s && <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 font-bold">【{s.name}】</span>}
+            {s && <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 font-bold">{renderStars(s.stars)}【{s.name}】</span>}
             <span className={`font-bold ${r.color}`}>{r.name}</span>
           </div>
         </div>
@@ -1145,6 +1198,11 @@ export default function App() {
               </div>
             ) : <div className="text-slate-500">スキル：なし</div>}
             {me?.nemesisUid && <div className="text-purple-300 font-bold">🎯 宿敵：{room.players[me.nemesisUid]?.name}</div>}
+            {me?.skill === 'salaryman' && (
+              <div className="text-sky-300 font-bold">
+                💼 {me?.bossUid ? `この村の社長：${room.players[me.bossUid]?.name}` : 'この村に社長はいません'}
+              </div>
+            )}
           </div>
         )}
 
@@ -1199,7 +1257,6 @@ export default function App() {
               </div>
             )}
 
-            {/* 生存者・死亡者を分けて表示する推理メモ */}
             <div className="space-y-3">
               <div className="space-y-1.5">
                 <div className="text-xs font-bold text-emerald-400 flex items-center justify-between">
@@ -1236,7 +1293,7 @@ export default function App() {
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
             <div className="font-bold text-sm">処刑する人に投票 ({Object.keys(room.votes || {}).length}/{alive.length}人完了)</div>
             {me?.skill === 'mayor' && skillUsable && (
-              <div className="text-xs text-amber-400 font-bold">👑 市長パッシブ発動中：あなたの投票は「2票分」になります</div>
+              <div className="text-xs text-amber-400 font-bold">👑 社長パッシブ発動中：あなたの投票は「2票分」になります</div>
             )}
             {room.cursedWolfUid === activeUid && (
               <div className="text-xs text-rose-400 font-bold">🎎 呪いの人形により、今日のあなたの投票は無効化されます</div>
