@@ -27,7 +27,6 @@ const ROLES = {
   madman: { id: 'madman', name: '裏切り者', team: 'wolf_side', color: 'text-orange-300', bg: 'bg-orange-950/50', border: 'border-orange-700/50', icon: UserCheck, desc: '人狼陣営の味方をする人間です。占い・霊媒では「人間」と出ます。', action: null },
 };
 
-// nonWolfOnly: true の場合は人狼には配られない（市民陣営＋裏切り者のみ）
 const SKILLS = {
   // ★★★★★
   beppan: { id: 'beppan', name: '別班', stars: 5, humanOnly: false, nonWolfOnly: true, uses: 2, timing: 'night', targetMode: 'single', icon: Crosshair, desc: '【陣営変化・2回/夜】別班陣営（単独勝利）になる。護衛貫通暗殺を持つが市民陣営を撃つと自決。人狼全滅時に生存で勝利横取り。（人間側限定）' },
@@ -80,7 +79,6 @@ const canUseSkill = (player) => {
   return true;
 };
 
-// 人狼風テーマ背景 Wrapper
 const WolfBackdrop = ({ children, mode = 'night' }) => {
   const bgMap = {
     top: 'from-[#1a0508] via-[#0b070c] to-[#050406]',
@@ -254,51 +252,35 @@ export default function App() {
 
     if (room.skillsEnabled && pool.length > 0) {
       const n = players.length;
-      const isLargeVillage = n >= 13; // 13人以上（20人村含む）かどうか
-
-      // 1. 今回の村に登場するスキルカードのデッキを生成
+      const isLargeVillage = n >= 13;
       const deck = [];
 
-      // 【★5・★3】別班・暗殺者・独裁者：それぞれ独立して25%の確率で1枚だけ登場
       ['beppan', 'assassin', 'dictator'].forEach((k) => {
-        if (pool.includes(k) && Math.random() < 0.25) {
-          deck.push(k);
-        }
+        if (pool.includes(k) && Math.random() < 0.25) deck.push(k);
       });
 
-      // 【★1】上限数と「出ない可能性」を設定して抽選
-      // 記者・探偵：12人村でも20人村でも最大1人まで
       ['reporter', 'detective'].forEach((k) => {
-        if (pool.includes(k) && Math.random() < 0.55) {
-          deck.push(k);
-        }
+        if (pool.includes(k) && Math.random() < 0.55) deck.push(k);
       });
 
-      // サラリーマン・呪いの人形：12人以下は最大1人、13人以上は最大2人まで
       ['salaryman', 'cursed_doll'].forEach((k) => {
         if (pool.includes(k)) {
           const maxCount = isLargeVillage ? 2 : 1;
           for (let i = 0; i < maxCount; i++) {
-            if (Math.random() < 0.55) {
-              deck.push(k);
-            }
+            if (Math.random() < 0.55) deck.push(k);
           }
         }
       });
 
       const finalDeck = shuffle(deck).slice(0, n);
-
-      // 【★2】残りの枠はすべて★2スキル（重複なし）で埋める
       const star2Pool = shuffle(pool.filter((k) => SKILLS[k]?.stars === 2));
       for (const k of star2Pool) {
         if (finalDeck.length >= n) break;
         finalDeck.push(k);
       }
 
-      // 2. 役職の制限（市民陣営限定 / 人狼禁止）を守ってプレイヤーに配る
       const playerOrder = shuffle(players.map((_, i) => i));
       const remainingDeck = shuffle(finalDeck);
-
       remainingDeck.sort((a, b) => {
         const score = (k) => (SKILLS[k].humanOnly ? 2 : SKILLS[k].nonWolfOnly ? 1 : 0);
         return score(b) - score(a);
@@ -313,10 +295,7 @@ export default function App() {
           if (sk.nonWolfOnly && rKey === 'werewolf') return false;
           return true;
         });
-
-        if (targetIdx !== undefined) {
-          assignedSkills[targetIdx] = skKey;
-        }
+        if (targetIdx !== undefined) assignedSkills[targetIdx] = skKey;
       });
     }
 
@@ -902,9 +881,23 @@ export default function App() {
                 <span className="text-[11px] text-stone-500">または招待コードで入村</span>
                 <div className="h-px flex-1 bg-stone-800" />
               </div>
-              <div className="flex gap-2">
-                <input type="text" maxLength={4} placeholder="0000" value={codeIn} onChange={(e) => setCodeIn(e.target.value.replace(/\D/g, ''))} className="flex-1 px-4 py-3 rounded-xl bg-black/70 border border-stone-700 focus:border-amber-500 outline-none text-center font-mono text-xl tracking-[0.4em] text-amber-300" />
-                <button onClick={joinRoom} disabled={loading || !user} className="px-6 py-3 rounded-xl bg-amber-700 hover:bg-amber-600 border border-amber-400/40 font-serif font-bold text-stone-950">入村</button>
+              <div className="flex gap-2 w-full">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder="0000"
+                  value={codeIn}
+                  onChange={(e) => setCodeIn(e.target.value.replace(/\D/g, ''))}
+                  className="flex-1 min-w-0 px-3 py-3 rounded-xl bg-black/70 border border-stone-700 focus:border-amber-500 outline-none text-center font-mono text-xl tracking-[0.25em] text-amber-300"
+                />
+                <button
+                  onClick={joinRoom}
+                  disabled={loading || !user}
+                  className="shrink-0 whitespace-nowrap px-5 py-3 rounded-xl bg-amber-700 hover:bg-amber-600 border border-amber-400/40 font-serif font-bold text-stone-950"
+                >
+                  入村
+                </button>
               </div>
             </div>
           </div>
@@ -1066,9 +1059,9 @@ export default function App() {
         <div className="min-h-screen flex items-center justify-center p-4">
           <div className="w-full max-w-md space-y-5">
             {isHost && players.some((p) => p.isBot) && (
-              <div className="p-2.5 rounded-xl bg-purple-950/50 border border-purple-700/50 flex items-center justify-between text-xs">
-                <span className="text-purple-200 font-bold flex items-center gap-1"><Bot className="w-4 h-4" />操作視点：</span>
-                <select value={activeUid} onChange={(e) => { setControlUid(e.target.value); setRevealed(true); }} className="p-1.5 rounded bg-black border border-stone-700 text-white">
+              <div className="p-2.5 rounded-xl bg-purple-950/50 border border-purple-700/50 flex items-center justify-between gap-2 text-xs">
+                <span className="text-purple-200 font-bold flex items-center gap-1 shrink-0"><Bot className="w-4 h-4" />操作視点：</span>
+                <select value={activeUid} onChange={(e) => { setControlUid(e.target.value); setRevealed(true); }} className="flex-1 min-w-0 p-1.5 rounded bg-black border border-stone-700 text-white">
                   {players.map((p) => <option key={p.uid} value={p.uid}>{p.name}（{ROLES[p.role]?.name}{p.skill ? `/${SKILLS[p.skill]?.name}` : ''}）</option>)}
                 </select>
               </div>
@@ -1121,9 +1114,9 @@ export default function App() {
                 ) : <div className="text-center text-emerald-400 font-bold text-sm">✓ 確認完了</div>}
               </div>
             )}
-            <div className="bg-stone-950/85 border border-stone-800 rounded-2xl p-4 flex items-center justify-between">
+            <div className="bg-stone-950/85 border border-stone-800 rounded-2xl p-4 flex items-center justify-between gap-2">
               <span className="text-sm text-stone-400">確認済み：{players.filter((p) => p.ready).length} / {players.length}人</span>
-              {isHost && <button onClick={() => updateDoc(doc(db, 'rooms', roomId), { phase: 'day', votes: {}, nightActions: {}, nightSkillActions: {} })} className="px-4 py-2 rounded-xl bg-amber-600 text-stone-950 font-serif font-bold text-sm flex items-center gap-1">昼の議論へ<ChevronRight className="w-4 h-4" /></button>}
+              {isHost && <button onClick={() => updateDoc(doc(db, 'rooms', roomId), { phase: 'day', votes: {}, nightActions: {}, nightSkillActions: {} })} className="shrink-0 whitespace-nowrap px-4 py-2 rounded-xl bg-amber-600 text-stone-950 font-serif font-bold text-sm flex items-center gap-1">昼の議論へ<ChevronRight className="w-4 h-4" /></button>}
             </div>
           </div>
         </div>
@@ -1136,7 +1129,6 @@ export default function App() {
     const winTitle = room.winner === 'beppan' ? '別班陣営の単独勝利（横取り）！' : room.winner === 'human' ? '人間陣営の勝利！' : '人狼陣営の勝利！';
     const winStyle = room.winner === 'beppan' ? 'bg-amber-950/60 border-amber-500/60 text-amber-300' : room.winner === 'human' ? 'bg-emerald-950/60 border-emerald-500/60 text-emerald-300' : 'bg-red-950/70 border-red-600/60 text-red-400';
 
-    // 各プレイヤーの個人勝敗判定
     const isPlayerWin = (p) => {
       let teamWon = false;
       if (p.skill === 'beppan') {
@@ -1144,10 +1136,8 @@ export default function App() {
       } else if (ROLES[p.role]?.team === 'human') {
         teamWon = room.winner === 'human';
       } else {
-        // werewolves & madman
         teamWon = room.winner === 'wolf';
       }
-      // 復讐者：宿敵が自分より先に死亡していなければ強制敗北
       if (p.skill === 'avenger' && !p.nemesisDeadBeforeMe) {
         return false;
       }
@@ -1160,7 +1150,7 @@ export default function App() {
       const won = isPlayerWin(p);
       const avengerFailed = p.skill === 'avenger' && !p.nemesisDeadBeforeMe;
       return (
-        <div key={p.uid} className="flex items-center justify-between p-2.5 rounded-xl bg-black/60 border border-stone-800/80 text-xs">
+        <div key={p.uid} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-black/60 border border-stone-800/80 text-xs">
           <div className="flex items-center gap-2 min-w-0">
             <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${won ? 'bg-emerald-900/80 text-emerald-300 border border-emerald-700/60' : 'bg-red-950/80 text-red-300 border border-red-800/60'}`}>
               {won ? '勝' : '負'}
@@ -1245,7 +1235,7 @@ export default function App() {
             <div className="p-2.5 rounded-xl bg-purple-950/50 border border-purple-700/50 space-y-2 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-purple-200 font-bold flex items-center gap-1 shrink-0"><Bot className="w-4 h-4" />操作視点:</span>
-                <select value={activeUid} onChange={(e) => setControlUid(e.target.value)} className="flex-1 p-1.5 rounded bg-black border border-stone-700 text-white">
+                <select value={activeUid} onChange={(e) => setControlUid(e.target.value)} className="flex-1 min-w-0 p-1.5 rounded bg-black border border-stone-700 text-white">
                   <optgroup label={`🟢 生存者 (${alive.length}人)`}>
                     {alive.map((p) => (
                       <option key={p.uid} value={p.uid}>
@@ -1272,12 +1262,12 @@ export default function App() {
             </div>
           )}
 
-          <div className="flex items-center justify-between bg-stone-950/90 border border-amber-900/50 rounded-2xl px-4 py-3 shadow-lg">
-            <div className="flex items-center gap-2 font-serif font-extrabold text-sm tracking-wide text-amber-200">
-              {room.phase === 'night' ? <Moon className="w-5 h-5 text-indigo-300" /> : <Sun className="w-5 h-5 text-amber-400" />}
-              {room.day}日目・{room.phase === 'day' ? '昼の議論' : room.phase === 'vote' ? '処刑投票' : room.phase === 'post_exec' ? '処刑確定' : room.phase === 'bomb_revenge' ? '道連れ発動' : '夜の行動'}
+          <div className="flex items-center justify-between gap-2 bg-stone-950/90 border border-amber-900/50 rounded-2xl px-4 py-3 shadow-lg">
+            <div className="flex items-center gap-2 font-serif font-extrabold text-sm tracking-wide text-amber-200 min-w-0 truncate">
+              {room.phase === 'night' ? <Moon className="w-5 h-5 text-indigo-300 shrink-0" /> : <Sun className="w-5 h-5 text-amber-400 shrink-0" />}
+              <span className="truncate">{room.day}日目・{room.phase === 'day' ? '昼の議論' : room.phase === 'vote' ? '処刑投票' : room.phase === 'post_exec' ? '処刑確定' : room.phase === 'bomb_revenge' ? '道連れ発動' : '夜の行動'}</span>
             </div>
-            <button onClick={() => setRevealed(!revealed)} className="px-2.5 py-1 rounded-lg bg-black/70 border border-amber-800/50 text-xs font-bold text-amber-200">
+            <button onClick={() => setRevealed(!revealed)} className="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-black/70 border border-amber-800/50 text-xs font-bold text-amber-200">
               {revealed ? `${myRole.name}${mySkill ? ` / ${mySkill.name}` : ''}` : '正体を確認'}
             </button>
           </div>
@@ -1359,8 +1349,8 @@ export default function App() {
                   </div>
                   {alive.map((p) => (
                     <div key={p.uid} onClick={() => setMemos((m) => ({ ...m, [p.uid]: MARKS[(MARKS.indexOf(m[p.uid] || '') + 1) % MARKS.length] }))} className="flex items-center justify-between p-2.5 rounded-xl bg-black/60 border border-stone-800 cursor-pointer hover:border-amber-800/60">
-                      <span className="text-sm font-medium text-stone-100">{p.name}</span>
-                      <span className="px-2 py-0.5 rounded bg-stone-900 border border-stone-700 text-xs text-amber-300">{memos[p.uid] || 'メモ'}</span>
+                      <span className="text-sm font-medium text-stone-100 truncate pr-2">{p.name}</span>
+                      <span className="shrink-0 px-2 py-0.5 rounded bg-stone-900 border border-stone-700 text-xs text-amber-300">{memos[p.uid] || 'メモ'}</span>
                     </div>
                   ))}
                 </div>
@@ -1370,8 +1360,8 @@ export default function App() {
                     <div className="text-xs font-bold text-stone-400">💀 死亡者（{dead.length}人）</div>
                     {dead.map((p) => (
                       <div key={p.uid} onClick={() => setMemos((m) => ({ ...m, [p.uid]: MARKS[(MARKS.indexOf(m[p.uid] || '') + 1) % MARKS.length] }))} className="flex items-center justify-between p-2.5 rounded-xl bg-black/30 border border-stone-900 cursor-pointer">
-                        <span className="line-through text-stone-500 text-sm">{p.name}</span>
-                        <span className="px-2 py-0.5 rounded bg-stone-900 text-xs text-stone-500">{memos[p.uid] || 'メモ'}</span>
+                        <span className="line-through text-stone-500 text-sm truncate pr-2">{p.name}</span>
+                        <span className="shrink-0 px-2 py-0.5 rounded bg-stone-900 text-xs text-stone-500">{memos[p.uid] || 'メモ'}</span>
                       </div>
                     ))}
                   </div>
@@ -1464,7 +1454,7 @@ export default function App() {
                             key={p.uid}
                             disabled={blockedConsecutive}
                             onClick={() => setTarget(p.uid)}
-                            className={`w-full p-3 rounded-xl border text-left text-sm font-bold flex items-center justify-between ${
+                            className={`w-full p-3 rounded-xl border text-left text-sm font-bold flex items-center justify-between gap-2 ${
                               blockedConsecutive
                                 ? 'bg-black/30 border-stone-900 text-stone-600 cursor-not-allowed'
                                 : target === p.uid
@@ -1472,8 +1462,8 @@ export default function App() {
                                   : 'bg-black/60 border-stone-800 text-stone-200'
                             }`}
                           >
-                            <span>{p.name}</span>
-                            {blockedConsecutive && <span className="text-xs text-stone-500">（前夜護衛済・連続不可）</span>}
+                            <span className="truncate">{p.name}</span>
+                            {blockedConsecutive && <span className="shrink-0 text-xs text-stone-500">（前夜護衛済）</span>}
                           </button>
                         );
                       })}
