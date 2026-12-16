@@ -351,18 +351,12 @@ export default function App() {
     });
 
     const counts = {};
-    const voteDetailLogs = [];
     Object.entries(mergedVotes).forEach(([voterUid, targetUid]) => {
+      if (room.cursedWolfUid === voterUid) return;
       const vp = room.players[voterUid];
-      const tp = room.players[targetUid];
-      if (room.cursedWolfUid === voterUid) {
-        voteDetailLogs.push(`・${vp?.name} → ${tp?.name}（※呪いの人形で無効）`);
-        return;
-      }
       const isMayor = vp?.skill === 'mayor' && ROLES[vp.role]?.team === 'human';
       const weight = isMayor ? 2 : 1;
       counts[targetUid] = (counts[targetUid] || 0) + weight;
-      voteDetailLogs.push(`・${vp?.name} → ${tp?.name}${isMayor ? '（👑市長2票）' : ''}`);
     });
 
     let max = 0, cands = [];
@@ -373,19 +367,20 @@ export default function App() {
     if (hasPostExecSkill && execUid) {
       await updateDoc(doc(db, 'rooms', roomId), {
         votes: mergedVotes,
-        pendingVoteLogs: voteDetailLogs,
+        pendingVoteLogs: [],
         pendingExecUid: execUid,
         lawyerUsedThisTurn: false,
         mimicUsedThisTurn: false,
         phase: 'post_exec',
       });
     } else {
-      await finalizeExecution(execUid, false, null, [], voteDetailLogs);
+      await finalizeExecution(execUid, false, null, [], []);
     }
   };
 
   const finalizeExecution = async (execUid, savedByLawyer, customPlayers = null, extraNotes = [], overrideVoteLogs = null) => {
     const nextPlayers = customPlayers ? { ...customPlayers } : { ...room.players };
+    const nextPrivateLogs = { ...(room.privateLogs || {}) };
     const notes = [...extraNotes];
     const med = [...(room.mediumResults || [])];
     const logEntries = [...(overrideVoteLogs || room.pendingVoteLogs || [])];
@@ -405,20 +400,22 @@ export default function App() {
       logEntries.push(msg);
     }
 
+    // タフガイの遅延死亡処理（本人の個人ログにのみ通知・全体には出さない）
     Object.values(nextPlayers).forEach((p) => {
       if (p.alive && p.toughPending) {
         killPlayerInObj(nextPlayers, p.uid);
-        const tMsg = `💪 昨晩襲撃を耐えていた ${p.name} が力尽きて死亡しました…`;
-        notes.push(tMsg);
-        logEntries.push(tMsg);
+        if (!nextPrivateLogs[p.uid]) nextPrivateLogs[p.uid] = {};
+        nextPrivateLogs[p.uid][`${room.day}_tough_die`] = `💪 昨晩の襲撃のダメージにより、投票終了後に力尽きて死亡しました。`;
       }
     });
 
-    const nextLogs = [...(room.gameLogs || []), { title: `${room.day}日目・昼の投票と処刑`, entries: logEntries }];
+    const nextLogs = logEntries.length > 0
+      ? [...(room.gameLogs || []), { title: `${room.day}日目・昼の結果`, entries: logEntries }]
+      : [...(room.gameLogs || [])];
 
     if (!savedByLawyer && execUid && nextPlayers[execUid]?.skill === 'bomber') {
       await updateDoc(doc(db, 'rooms', roomId), {
-        players: nextPlayers, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs,
+        players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs,
         publicAnnouncements: notes, pendingBombUid: execUid, pendingBombNext: 'night',
         pendingVoteLogs: [], cursedWolfUid: null, phase: 'bomb_revenge',
       });
@@ -427,8 +424,8 @@ export default function App() {
 
     const win = checkWin(nextPlayers);
     await updateDoc(doc(db, 'rooms', roomId), win
-      ? { players: nextPlayers, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], winner: win, cursedWolfUid: null, phase: 'result' }
-      : { players: nextPlayers, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], nightActions: {}, nightSkillActions: {}, cursedWolfUid: null, phase: 'night' }
+      ? { players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], winner: win, cursedWolfUid: null, phase: 'result' }
+      : { players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], nightActions: {}, nightSkillActions: {}, cursedWolfUid: null, phase: 'night' }
     );
   };
 
@@ -627,7 +624,6 @@ export default function App() {
         if (vp.skill === 'tough_guy' && ROLES[vp.role]?.team === 'human') {
           nextPlayers[vp.uid] = { ...vp, toughPending: true };
           addPrivate(vp.uid, `💪 ${room.day}日目夜：人狼に襲撃されましたがタフガイの能力で耐えました！（本日の投票後に死亡します）`);
-          nightLogEntries.push(`💪 ${vp.name} が【タフガイ】で襲撃を耐えた`);
         } else {
           deadTonight.add(vp.uid);
           if (vp.skill === 'cursed_doll' && ROLES[vp.role]?.team === 'human') {
@@ -963,7 +959,7 @@ export default function App() {
     );
   }
 
-  // --- 4. 結果画面（全役職・スキル ＋ 1日目〜最終日の完全ログ公開） ---
+  // --- 4. 結果画面 ---
   if (room.phase === 'result') {
     const winTitle = room.winner === 'beppan' ? '別班陣営の単独勝利（横取り）！' : room.winner === 'human' ? '人間陣営の勝利！' : '人狼陣営の勝利！';
     const winStyle = room.winner === 'beppan' ? 'bg-amber-500/15 border-amber-500/40 text-amber-400' : room.winner === 'human' ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400' : 'bg-rose-500/15 border-rose-500/40 text-rose-400';
@@ -982,7 +978,6 @@ export default function App() {
             ))}
           </div>
 
-          {/* プレイヤー最終配役・スキル一覧 */}
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
             <div className="font-bold text-sm text-slate-300">最終配役・スキル一覧</div>
             {players.map((p) => {
@@ -1000,11 +995,10 @@ export default function App() {
             })}
           </div>
 
-          {/* 1日目〜最終日までの完全行動・投票ログ */}
           {(room.gameLogs || []).length > 0 && (
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
               <div className="font-bold text-sm text-indigo-300 flex items-center gap-1.5">
-                <ScrollText className="w-4 h-4" />全日程の投票・行動完全ログ
+                <ScrollText className="w-4 h-4" />全日程の処刑・夜行動ログ
               </div>
               <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
                 {room.gameLogs.map((block, idx) => (
