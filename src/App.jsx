@@ -61,7 +61,6 @@ const shuffle = (arr) => {
 };
 const pickRandom = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
-// プレイヤーが現在のスキルを使用・発動できる陣営か判定
 const canUseSkill = (player) => {
   if (!player?.skill) return false;
   const sk = SKILLS[player.skill];
@@ -122,6 +121,7 @@ export default function App() {
   const me = room?.players?.[activeUid] || null;
   const players = useMemo(() => Object.values(room?.players || {}).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)), [room]);
   const alive = useMemo(() => players.filter((p) => p.alive), [players]);
+  const dead = useMemo(() => players.filter((p) => !p.alive), [players]);
 
   const createRoom = async () => {
     if (!name.trim()) return setErr('ニックネームを入力してください');
@@ -608,7 +608,7 @@ export default function App() {
       }
     });
 
-    // 4. 占い・護衛（前回護衛先の記録更新含む）
+    // 4. 占い・護衛
     Object.values(nextPlayers).forEach((p) => {
       if (p.role === 'knight' && p.alive && !roleActs[p.uid]) {
         nextPlayers[p.uid] = { ...p, lastGuardedUid: null };
@@ -882,7 +882,6 @@ export default function App() {
             })}
             <div className="flex justify-between p-2 text-sm text-slate-400"><span>市民（自動配分）</span><span className="font-bold text-emerald-400">{Math.max(0, players.length - spec)}</span></div>
 
-            {/* 狩人の二連続守り設定 */}
             <div className="flex items-center justify-between pt-2 border-t border-slate-800">
               <div className="flex items-center gap-1.5 text-xs font-bold text-amber-400">
                 <Shield className="w-4 h-4" />狩人の二連続守り（連続ガード）
@@ -1016,6 +1015,20 @@ export default function App() {
     const winStyle = room.winner === 'beppan' ? 'bg-amber-500/15 border-amber-500/40 text-amber-400' : room.winner === 'human' ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400' : 'bg-rose-500/15 border-rose-500/40 text-rose-400';
     const avengerMvps = players.filter((p) => p.skill === 'avenger' && p.alive && p.nemesisDeadBeforeMe);
 
+    const renderResultRow = (p) => {
+      const r = ROLES[p.role] || ROLES.villager;
+      const s = p.skill ? SKILLS[p.skill] : null;
+      return (
+        <div key={p.uid} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 text-xs">
+          <span className={!p.alive ? 'line-through text-slate-500' : 'font-bold text-sm'}>{p.name}</span>
+          <div className="flex items-center gap-2">
+            {s && <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 font-bold">【{s.name}】</span>}
+            <span className={`font-bold ${r.color}`}>{r.name}</span>
+          </div>
+        </div>
+      );
+    };
+
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 p-4 pb-16">
         <div className="w-full max-w-md mx-auto space-y-5">
@@ -1029,21 +1042,18 @@ export default function App() {
             ))}
           </div>
 
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
             <div className="font-bold text-sm text-slate-300">最終配役・スキル一覧</div>
-            {players.map((p) => {
-              const r = ROLES[p.role] || ROLES.villager;
-              const s = p.skill ? SKILLS[p.skill] : null;
-              return (
-                <div key={p.uid} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 text-xs">
-                  <span className={!p.alive ? 'line-through text-slate-500' : 'font-bold text-sm'}>{p.name}</span>
-                  <div className="flex items-center gap-2">
-                    {s && <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 font-bold">【{s.name}】</span>}
-                    <span className={`font-bold ${r.color}`}>{r.name}</span>
-                  </div>
-                </div>
-              );
-            })}
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold text-emerald-400">🟢 生存者（{alive.length}人）</div>
+              {alive.length > 0 ? alive.map(renderResultRow) : <div className="text-xs text-slate-500 pl-2">なし</div>}
+            </div>
+            {dead.length > 0 && (
+              <div className="space-y-1.5 pt-2 border-t border-slate-800">
+                <div className="text-xs font-bold text-slate-400">💀 死亡者（{dead.length}人）</div>
+                {dead.map(renderResultRow)}
+              </div>
+            )}
           </div>
 
           {(room.gameLogs || []).length > 0 && (
@@ -1089,11 +1099,22 @@ export default function App() {
             <div className="flex items-center justify-between gap-2">
               <span className="text-purple-300 font-bold flex items-center gap-1 shrink-0"><Bot className="w-4 h-4" />操作プレイヤー:</span>
               <select value={activeUid} onChange={(e) => setControlUid(e.target.value)} className="flex-1 p-1.5 rounded bg-slate-950 border border-slate-700 text-white">
-                {players.map((p) => (
-                  <option key={p.uid} value={p.uid}>
-                    {p.alive ? '🟢' : '💀'} {p.name}（{ROLES[p.role]?.name}{p.skill ? `/${SKILLS[p.skill]?.name}` : ''}）
-                  </option>
-                ))}
+                <optgroup label={`🟢 生存者 (${alive.length}人)`}>
+                  {alive.map((p) => (
+                    <option key={p.uid} value={p.uid}>
+                      {p.name}（{ROLES[p.role]?.name}{p.skill ? `/${SKILLS[p.skill]?.name}` : ''}）
+                    </option>
+                  ))}
+                </optgroup>
+                {dead.length > 0 && (
+                  <optgroup label={`💀 死亡者 (${dead.length}人)`}>
+                    {dead.map((p) => (
+                      <option key={p.uid} value={p.uid}>
+                        {p.name}（{ROLES[p.role]?.name}{p.skill ? `/${SKILLS[p.skill]?.name}` : ''}）
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </div>
             {(room.phase === 'vote' || room.phase === 'night' || room.phase === 'bomb_revenge') && (
@@ -1178,15 +1199,34 @@ export default function App() {
               </div>
             )}
 
-            <div className="text-xs text-slate-400">推理メモ（タップで印を切替）</div>
-            <div className="space-y-1.5">
-              {players.map((p) => (
-                <div key={p.uid} onClick={() => setMemos((m) => ({ ...m, [p.uid]: MARKS[(MARKS.indexOf(m[p.uid] || '') + 1) % MARKS.length] }))} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer">
-                  <span className={!p.alive ? 'line-through text-slate-500 text-sm' : 'text-sm font-medium'}>{p.name}</span>
-                  <span className="px-2 py-0.5 rounded bg-slate-800 text-xs text-indigo-300">{memos[p.uid] || 'メモ'}</span>
+            {/* 生存者・死亡者を分けて表示する推理メモ */}
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <div className="text-xs font-bold text-emerald-400 flex items-center justify-between">
+                  <span>🟢 生存者（{alive.length}人）</span>
+                  <span className="text-[11px] font-normal text-slate-400">タップで推理メモ切替</span>
                 </div>
-              ))}
+                {alive.map((p) => (
+                  <div key={p.uid} onClick={() => setMemos((m) => ({ ...m, [p.uid]: MARKS[(MARKS.indexOf(m[p.uid] || '') + 1) % MARKS.length] }))} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer">
+                    <span className="text-sm font-medium text-slate-100">{p.name}</span>
+                    <span className="px-2 py-0.5 rounded bg-slate-800 text-xs text-indigo-300">{memos[p.uid] || 'メモ'}</span>
+                  </div>
+                ))}
+              </div>
+
+              {dead.length > 0 && (
+                <div className="space-y-1.5 pt-2 border-t border-slate-800">
+                  <div className="text-xs font-bold text-slate-400">💀 死亡者（{dead.length}人）</div>
+                  {dead.map((p) => (
+                    <div key={p.uid} onClick={() => setMemos((m) => ({ ...m, [p.uid]: MARKS[(MARKS.indexOf(m[p.uid] || '') + 1) % MARKS.length] }))} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950/50 border border-slate-900 cursor-pointer">
+                      <span className="line-through text-slate-500 text-sm">{p.name}</span>
+                      <span className="px-2 py-0.5 rounded bg-slate-900 text-xs text-slate-400">{memos[p.uid] || 'メモ'}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
+
             {isHost && <button onClick={() => updateDoc(doc(db, 'rooms', roomId), { phase: 'vote', votes: {} })} className="w-full py-3 rounded-xl bg-rose-600 font-bold text-white">投票フェーズへ進む</button>}
           </div>
         )}
