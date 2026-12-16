@@ -863,9 +863,9 @@ export default function App() {
                 <Moon className="w-10 h-10 text-amber-300" />
               </div>
               <div className="space-y-1">
-                <p className="text-[11px] tracking-[0.35em] text-amber-500/80 font-semibold uppercase">Werewolf · Skill Edition</p>
+                <p className="text-[11px] tracking-[0.35em] text-amber-500/80 font-semibold uppercase">Chaos Werewolf · Skill Edition</p>
                 <h1 className="text-4xl font-black tracking-wider font-serif bg-gradient-to-b from-amber-200 via-amber-400 to-red-500 bg-clip-text text-transparent drop-shadow">
-                  秒速人狼
+                  カオス人狼
                 </h1>
                 <p className="text-xs text-stone-400">全18種の秘術カード × 疑心暗鬼の心理戦</p>
               </div>
