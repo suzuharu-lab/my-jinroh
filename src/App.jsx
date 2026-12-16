@@ -27,16 +27,16 @@ const ROLES = {
   madman: { id: 'madman', name: '裏切り者', team: 'wolf_side', color: 'text-orange-400', bg: 'bg-orange-500/15', border: 'border-orange-500/30', icon: UserCheck, desc: '人狼陣営の味方をする人間です。占い・霊媒では「人間」と出ます。', action: null },
 };
 
-// stars: 5=4試合に1回(最大1人), 3=3試合に1回(最大1人), 2=毎試合1人のみ, 1=何人でも
+// stars: 5&3=合算15%(重複なし), 2=50%(重複なし), 1=35%(重複あり)
 const SKILLS = {
-  // ★★★★★ (4試合に1回 = 25%で1人)
+  // ★★★★★ (★3と合算で15%・重複なし)
   beppan: { id: 'beppan', name: '別班', stars: 5, humanOnly: false, uses: 2, timing: 'night', targetMode: 'single', icon: Crosshair, desc: '【陣営変化・2回/夜】別班陣営（単独勝利）になる。護衛貫通暗殺を持つが市民陣営を撃つと自決。人狼全滅時に生存で勝利横取り。' },
 
-  // ★★★ (3試合に1回 = 約33.3%で1人)
+  // ★★★ (★5と合算で15%・重複なし)
   assassin: { id: 'assassin', name: '暗殺者', stars: 3, humanOnly: true, uses: 1, timing: 'night', targetMode: 'single', icon: Crosshair, desc: '【1回/夜】指定した1人を護衛を貫通して確実に暗殺する。（市民陣営限定）' },
   dictator: { id: 'dictator', name: '独裁者', stars: 3, humanOnly: true, uses: 1, timing: 'day', targetMode: 'single', icon: Gavel, desc: '【1回/昼】議論を強制終了し、投票なしで1人を即座に処刑する。（市民陣営限定）' },
 
-  // ★★ (1試合に1人のみ)
+  // ★★ (50%・重複なし)
   lawyer: { id: 'lawyer', name: '弁護士', stars: 2, humanOnly: true, uses: 1, timing: 'post_exec', targetMode: 'none', icon: Scale, desc: '【1回/処刑後】処刑決定直後に「異議あり！」でその日の処刑を無効にする。（市民陣営限定）' },
   doctor: { id: 'doctor', name: '医者', stars: 2, humanOnly: false, uses: 1, timing: 'night', targetMode: 'single', icon: HeartPulse, desc: '【1回/夜】勘で1人を指定し、その晩に襲撃か暗殺で死亡していれば翌朝蘇生させる。' },
   mimic: { id: 'mimic', name: 'モノマネ師', stars: 2, humanOnly: false, uses: 1, timing: 'post_exec', targetMode: 'none', icon: Sparkles, desc: '【1回/処刑後】昼に処刑された人のスキルカードをコピーして自分のものにする。' },
@@ -49,7 +49,7 @@ const SKILLS = {
   jailer: { id: 'jailer', name: '看守', stars: 2, humanOnly: false, uses: 2, timing: 'night', targetMode: 'single', icon: Lock, desc: '【2回/夜】1人を指定し、その晩の役職能力およびスキル発動を完全に封じる。' },
   avenger: { id: 'avenger', name: '復讐者', stars: 2, humanOnly: false, uses: 0, timing: 'passive', targetMode: 'none', icon: Target, desc: '【常時】開始時にランダムで「宿敵」が決定。宿敵が自分より先に死亡＋決着まで生存で単独MVP。' },
 
-  // ★ (何人でも出現・重複あり)
+  // ★ (35%・何人でも出現・重複あり)
   detective: { id: 'detective', name: '探偵', stars: 1, humanOnly: false, uses: 99, timing: 'night', targetMode: 'single', icon: Search, desc: '【毎晩】1人を指定し、その晩に何らかの行動を起こしたか（YES/NO）を知る。' },
   reporter: { id: 'reporter', name: '記者', stars: 1, humanOnly: false, uses: 1, timing: 'night', targetMode: 'single', icon: Newspaper, desc: '【1回/夜】1人を指定し、その晩「誰に能力を使ったか」をGMから教えてもらえる。' },
   cursed_doll: { id: 'cursed_doll', name: '呪いの人形', stars: 1, humanOnly: true, uses: 0, timing: 'passive', targetMode: 'none', icon: Ghost, desc: '【常時】人狼に襲撃死すると、翌日昼の投票で襲撃した人狼1人の投票が無効になる。（市民陣営限定）' },
@@ -232,34 +232,53 @@ export default function App() {
     const assignedSkills = new Array(players.length).fill(null);
 
     if (room.skillsEnabled && pool.length > 0) {
-      let unassigned = shuffle(players.map((_, i) => i));
+      const order = shuffle(players.map((_, i) => i));
+      const usedUniqueSkills = new Set();
 
-      const tryAssignOne = (candidateKeys, probability = 1) => {
-        if (unassigned.length === 0 || candidateKeys.length === 0) return;
-        if (Math.random() >= probability) return;
-        const pickedSkill = pickRandom(candidateKeys);
-        const needHuman = SKILLS[pickedSkill]?.humanOnly;
-        const targetPos = unassigned.findIndex((pIdx) => !needHuman || ROLES[shuffledRoles[pIdx]].team === 'human');
-        if (targetPos !== -1) {
-          const [pIdx] = unassigned.splice(targetPos, 1);
-          assignedSkills[pIdx] = pickedSkill;
-        }
-      };
-
-      // ★★★★★ (4試合に1回 = 25%で1人)
-      tryAssignOne(pool.filter((k) => SKILLS[k]?.stars === 5), 1 / 4);
-      // ★★★ (3試合に1回 = 約33.3%で1人)
-      tryAssignOne(pool.filter((k) => SKILLS[k]?.stars === 3), 1 / 3);
-      // ★★ (1試合に1人のみ = 100%で1人)
-      tryAssignOne(pool.filter((k) => SKILLS[k]?.stars === 2), 1);
-
-      // ★ (残りの全員に重複ありで配布)
+      const star5Pool = pool.filter((k) => SKILLS[k]?.stars === 5);
+      const star3Pool = pool.filter((k) => SKILLS[k]?.stars === 3);
+      const star2Pool = pool.filter((k) => SKILLS[k]?.stars === 2);
       const star1Pool = pool.filter((k) => SKILLS[k]?.stars === 1);
-      unassigned.forEach((pIdx) => {
+
+      order.forEach((pIdx) => {
         const isHuman = ROLES[shuffledRoles[pIdx]].team === 'human';
-        const valid = star1Pool.filter((k) => !SKILLS[k].humanOnly || isHuman);
-        if (valid.length > 0) {
-          assignedSkills[pIdx] = pickRandom(valid);
+        const filterValid = (list, allowDup) =>
+          list.filter((k) => (!SKILLS[k].humanOnly || isHuman) && (allowDup || !usedUniqueSkills.has(k)));
+
+        const r = Math.random();
+        let chosen = null;
+
+        if (r < 0.15) {
+          // 15%: ★5 または ★3（★5は★3より少し出にくく調整）
+          const v5 = filterValid(star5Pool, false);
+          const v3 = filterValid(star3Pool, false);
+          if (v5.length > 0 && (v3.length === 0 || Math.random() < 0.35)) {
+            chosen = pickRandom(v5);
+          } else if (v3.length > 0) {
+            chosen = pickRandom(v3);
+          }
+        } else if (r < 0.65) {
+          // 50% (0.15 〜 0.65): ★2（重複なし）
+          const v2 = filterValid(star2Pool, false);
+          if (v2.length > 0) chosen = pickRandom(v2);
+        }
+
+        // 残り35% (0.65 〜 1.00)、または上位枠の重複なし候補が尽きた場合は ★1（重複あり）
+        if (!chosen) {
+          const v1 = filterValid(star1Pool, true);
+          if (v1.length > 0) {
+            chosen = pickRandom(v1);
+          } else {
+            const fallback = filterValid([...star2Pool, ...star3Pool, ...star5Pool], false);
+            if (fallback.length > 0) chosen = pickRandom(fallback);
+          }
+        }
+
+        if (chosen) {
+          assignedSkills[pIdx] = chosen;
+          if (SKILLS[chosen].stars >= 2) {
+            usedUniqueSkills.add(chosen);
+          }
         }
       });
     }
@@ -958,7 +977,7 @@ export default function App() {
                     {ALL_SKILL_KEYS.map((sk) => {
                       const s = SKILLS[sk]; const active = enabledList.includes(sk);
                       const starColor = s.stars >= 5 ? 'text-rose-400' : s.stars === 3 ? 'text-purple-400' : s.stars === 2 ? 'text-amber-400' : 'text-sky-400';
-                      const rateText = s.stars === 5 ? '4戦に1回' : s.stars === 3 ? '3戦に1回' : s.stars === 2 ? '毎戦1人' : '複数可';
+                      const rateText = (s.stars === 5 || s.stars === 3) ? '計15%' : s.stars === 2 ? '50%' : '35%';
                       return (
                         <div key={sk} onClick={() => isHost && toggleSkillPool(sk)} className={`p-2.5 rounded-xl border text-xs cursor-pointer ${active ? 'bg-amber-500/10 border-amber-500/40' : 'bg-slate-950 border-slate-800 opacity-50'}`}>
                           <div className="flex justify-between items-center font-bold text-slate-200">
