@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously, onAuthStateChanged, setPersistence, browserSessionPersistence } from 'firebase/auth';
-import { getFirestore, doc, setDoc, getDoc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { Users, Moon, Sun, Shield, Eye, Skull, Award, Copy, Check, Play, RotateCcw, Crown, BookOpen, UserCheck, AlertCircle, Sparkles, LogOut, ChevronRight, Zap, Scale, Bomb, Crosshair, Ghost, Lock, Newspaper, Search, HeartPulse, Gavel, Repeat, Hand, Target, Bot, UserPlus, Trash2, ScrollText, Briefcase } from 'lucide-react';
+import { getFirestore, doc, setDoc, getDoc, onSnapshot, updateDoc, serverTimestamp, collection, addDoc, getDocs, query, orderBy, limit } from 'firebase/firestore';
+import { Users, Moon, Sun, Shield, Eye, Skull, Award, Copy, Check, Play, RotateCcw, Crown, BookOpen, UserCheck, AlertCircle, Sparkles, LogOut, ChevronRight, Zap, Scale, Bomb, Crosshair, Ghost, Lock, Newspaper, Search, HeartPulse, Gavel, Repeat, Hand, Target, Bot, UserPlus, Trash2, ScrollText, Briefcase, BarChart3, ArrowLeft } from 'lucide-react';
 
 const firebaseConfig = {
   apiKey: "AIzaSyDkvheZABNxTaIDZHB5fLD-B_E87XrzJPA",
@@ -79,6 +79,44 @@ const canUseSkill = (player) => {
   return true;
 };
 
+const isPlayerWinStatic = (p, winner) => {
+  let teamWon = false;
+  if (p.skill === 'beppan') {
+    teamWon = winner === 'beppan';
+  } else if (ROLES[p.role]?.team === 'human') {
+    teamWon = winner === 'human';
+  } else {
+    teamWon = winner === 'wolf';
+  }
+  if (p.skill === 'avenger' && !p.nemesisDeadBeforeMe) return false;
+  return teamWon;
+};
+
+const saveGameHistory = async (winner, pObj, day, currentRoomId) => {
+  try {
+    const pArr = Object.values(pObj);
+    await addDoc(collection(db, 'game_history'), {
+      roomId: currentRoomId,
+      winner,
+      day,
+      playerCount: pArr.length,
+      hasBots: pArr.some((p) => p.isBot),
+      players: pArr.map((p) => ({
+        name: p.name,
+        role: p.role,
+        skill: p.skill || null,
+        alive: p.alive,
+        isBot: Boolean(p.isBot),
+        won: isPlayerWinStatic(p, winner),
+      })),
+      createdAt: serverTimestamp(),
+      createdAtMs: Date.now(),
+    });
+  } catch (e) {
+    console.error('history save failed:', e);
+  }
+};
+
 const WolfBackdrop = ({ children, mode = 'night' }) => {
   const bgMap = {
     top: 'from-[#1a0508] via-[#0b070c] to-[#050406]',
@@ -117,6 +155,11 @@ export default function App() {
   const [showSkillSelect, setShowSkillSelect] = useState(false);
   const [controlUid, setControlUid] = useState('');
 
+  // 管理者ダッシュボード用ステート
+  const [showAdmin, setShowAdmin] = useState(false);
+  const [historyList, setHistoryList] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
   useEffect(() => {
     setPersistence(auth, browserSessionPersistence)
       .then(() => signInAnonymously(auth))
@@ -144,6 +187,18 @@ export default function App() {
     setSkillTarget2('');
     if (room?.phase === 'day') { setSec(180); setRunning(false); }
   }, [room?.phase, room?.day, controlUid]);
+
+  const loadHistory = async () => {
+    setHistoryLoading(true);
+    try {
+      const q = query(collection(db, 'game_history'), orderBy('createdAtMs', 'desc'), limit(100));
+      const snap = await getDocs(q);
+      setHistoryList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    } catch (e) {
+      setErr('履歴の読み込みに失敗しました');
+    }
+    setHistoryLoading(false);
+  };
 
   const isHost = room?.hostId === user?.uid;
   const activeUid = (isHost && controlUid && room?.players?.[controlUid]) ? controlUid : user?.uid;
@@ -177,6 +232,14 @@ export default function App() {
   };
 
   const joinRoom = async () => {
+    // 隠しコマンド判定：名前が admin=stats かつ 招待コードが 2318
+    if (name.trim() === 'admin=stats' && codeIn === '2318') {
+      setErr('');
+      setShowAdmin(true);
+      loadHistory();
+      return;
+    }
+
     if (!name.trim()) return setErr('ニックネームを入力してください');
     if (codeIn.length !== 4) return setErr('4桁の部屋番号を入力してください');
     if (!user) return;
@@ -425,6 +488,7 @@ export default function App() {
     }
 
     const win = checkWin(nextPlayers);
+    if (win) await saveGameHistory(win, nextPlayers, room.day, roomId);
     await updateDoc(doc(db, 'rooms', roomId), win
       ? { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs, publicAnnouncements: [note], winner: win, phase: 'result' }
       : { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs, publicAnnouncements: [note], nightActions: {}, nightSkillActions: {}, cursedWolfUid: null, phase: 'night' }
@@ -510,6 +574,7 @@ export default function App() {
     }
 
     const win = checkWin(nextPlayers);
+    if (win) await saveGameHistory(win, nextPlayers, room.day, roomId);
     await updateDoc(doc(db, 'rooms', roomId), win
       ? { players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], winner: win, cursedWolfUid: null, phase: 'result' }
       : { players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], nightActions: {}, nightSkillActions: {}, cursedWolfUid: null, phase: 'night' }
@@ -559,6 +624,7 @@ export default function App() {
     const win = checkWin(nextPlayers);
 
     if (win) {
+      await saveGameHistory(win, nextPlayers, room.day, roomId);
       await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null, winner: win, phase: 'result' });
     } else if (nextPhase === 'day') {
       await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null, day: (room.day || 1) + 1, votes: {}, nightActions: {}, nightSkillActions: {}, phase: 'day' });
@@ -834,6 +900,7 @@ export default function App() {
     }
 
     const win = checkWin(nextPlayers);
+    if (win) await saveGameHistory(win, nextPlayers, room.day, roomId);
     await updateDoc(doc(db, 'rooms', roomId), win
       ? { players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, gameLogs: nextLogs, lastNightSummary: summary, publicAnnouncements: announcements, winner: win, phase: 'result' }
       : { players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, gameLogs: nextLogs, lastNightSummary: summary, publicAnnouncements: announcements, cursedWolfUid: nextCursedWolf, day: (room.day || 1) + 1, votes: {}, nightActions: {}, nightSkillActions: {}, phase: 'day' }
@@ -851,6 +918,124 @@ export default function App() {
     });
     setMemos({});
   };
+
+  // --- 0. 管理者ダッシュボード（隠し画面） ---
+  if (showAdmin) {
+    const totalGames = historyList.length;
+    const humanWins = historyList.filter((h) => h.winner === 'human').length;
+    const wolfWins = historyList.filter((h) => h.winner === 'wolf').length;
+    const beppanWins = historyList.filter((h) => h.winner === 'beppan').length;
+    const pct = (n) => (totalGames ? Math.round((n / totalGames) * 100) : 0);
+
+    const skillStats = {};
+    historyList.forEach((h) => {
+      (h.players || []).forEach((p) => {
+        if (!p.skill) return;
+        if (!skillStats[p.skill]) skillStats[p.skill] = { picks: 0, wins: 0 };
+        skillStats[p.skill].picks += 1;
+        if (p.won) skillStats[p.skill].wins += 1;
+      });
+    });
+    const sortedSkills = Object.entries(skillStats).sort((a, b) => b[1].picks - a[1].picks);
+
+    return (
+      <WolfBackdrop mode="top">
+        <div className="p-4 pb-16">
+          <div className="max-w-md mx-auto space-y-4">
+            <div className="flex items-center justify-between bg-stone-950/90 border border-amber-700/60 rounded-2xl p-4">
+              <div className="flex items-center gap-2">
+                <BarChart3 className="w-5 h-5 text-amber-400" />
+                <div>
+                  <div className="font-serif font-bold text-amber-200 text-sm">管理者ダッシュボード</div>
+                  <div className="text-[11px] text-stone-400">カオス人狼 戦績・履歴（直近100件）</div>
+                </div>
+              </div>
+              <button onClick={() => setShowAdmin(false)} className="px-3 py-1.5 rounded-xl bg-stone-900 border border-stone-700 text-xs font-bold flex items-center gap-1">
+                <ArrowLeft className="w-3.5 h-3.5" />戻る
+              </button>
+            </div>
+
+            {historyLoading ? (
+              <div className="p-8 text-center text-sm text-stone-400">読み込み中…</div>
+            ) : (
+              <>
+                <div className="bg-stone-950/85 border border-stone-800 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-stone-400 font-bold">総プレイ回数</span>
+                    <span className="text-2xl font-mono font-black text-amber-300">{totalGames} 回</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                    <div className="p-2.5 rounded-xl bg-emerald-950/50 border border-emerald-800/50">
+                      <div className="text-emerald-300 font-bold">人間陣営</div>
+                      <div className="text-lg font-mono font-black text-emerald-200">{pct(humanWins)}%</div>
+                      <div className="text-[10px] text-stone-400">{humanWins}勝</div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-red-950/50 border border-red-800/50">
+                      <div className="text-red-400 font-bold">人狼陣営</div>
+                      <div className="text-lg font-mono font-black text-red-200">{pct(wolfWins)}%</div>
+                      <div className="text-[10px] text-stone-400">{wolfWins}勝</div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-amber-950/50 border border-amber-700/50">
+                      <div className="text-amber-300 font-bold">別班単独</div>
+                      <div className="text-lg font-mono font-black text-amber-200">{pct(beppanWins)}%</div>
+                      <div className="text-[10px] text-stone-400">{beppanWins}勝</div>
+                    </div>
+                  </div>
+                </div>
+
+                {sortedSkills.length > 0 && (
+                  <div className="bg-stone-950/85 border border-stone-800 rounded-2xl p-4 space-y-2">
+                    <div className="font-serif font-bold text-sm text-amber-200">スキル別 勝率ランキング</div>
+                    <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                      {sortedSkills.map(([sk, st]) => {
+                        const rate = Math.round((st.wins / st.picks) * 100);
+                        return (
+                          <div key={sk} className="flex items-center justify-between p-2 rounded-lg bg-black/60 border border-stone-800/80 text-xs">
+                            <span className="font-bold text-stone-200">{SKILLS[sk]?.name || sk}</span>
+                            <span className="font-mono text-amber-300">{rate}% <span className="text-stone-500">({st.wins}/{st.picks})</span></span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="bg-stone-950/85 border border-stone-800 rounded-2xl p-4 space-y-2">
+                  <div className="font-serif font-bold text-sm text-amber-200">対戦履歴一覧</div>
+                  {historyList.length === 0 ? (
+                    <div className="text-xs text-stone-500 py-4 text-center">まだ記録された対戦がありません</div>
+                  ) : (
+                    <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                      {historyList.map((h) => {
+                        const dateStr = h.createdAtMs ? new Date(h.createdAtMs).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+                        const winLabel = h.winner === 'beppan' ? '別班' : h.winner === 'human' ? '人間' : '人狼';
+                        const winColor = h.winner === 'beppan' ? 'text-amber-300' : h.winner === 'human' ? 'text-emerald-300' : 'text-red-400';
+                        return (
+                          <div key={h.id} className="p-3 rounded-xl bg-black/60 border border-stone-800 text-xs space-y-1">
+                            <div className="flex items-center justify-between font-bold">
+                              <span className={winColor}>🏆 {winLabel}勝利</span>
+                              <span className="text-stone-400 font-normal">{dateStr} / {h.playerCount}人 / {h.day}日目決着</span>
+                            </div>
+                            <div className="text-[11px] text-stone-400 leading-relaxed">
+                              {(h.players || []).map((p, idx) => (
+                                <span key={idx} className="inline-block mr-2">
+                                  {p.won ? '○' : '×'}{p.name}({ROLES[p.role]?.name}{p.skill ? `/${SKILLS[p.skill]?.name}` : ''})
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </WolfBackdrop>
+    );
+  }
 
   // --- 1. トップ画面 ---
   if (!roomId || !room) {
@@ -872,7 +1057,7 @@ export default function App() {
             </div>
             {err && <div className="p-3 rounded-xl bg-red-950/80 border border-red-700/60 text-red-200 text-sm flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{err}</div>}
             <div className="bg-stone-950/85 backdrop-blur border border-amber-900/50 rounded-2xl p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.7)]">
-              <input type="text" maxLength={10} placeholder="村人としての名前を入力" value={name} onChange={(e) => setName(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-black/70 border border-stone-700 focus:border-amber-500 outline-none text-stone-100 placeholder-stone-500" />
+              <input type="text" maxLength={20} placeholder="村人としての名前を入力" value={name} onChange={(e) => setName(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-black/70 border border-stone-700 focus:border-amber-500 outline-none text-stone-100 placeholder-stone-500" />
               <button onClick={createRoom} disabled={loading || !user} className="w-full py-3.5 rounded-xl bg-gradient-to-r from-red-900 via-red-800 to-red-900 hover:from-red-800 hover:to-red-800 border border-amber-500/40 font-serif font-bold tracking-wider text-amber-100 shadow-lg flex items-center justify-center gap-2">
                 <Sparkles className="w-5 h-5 text-amber-300" />新たな村を建てる（ホスト）
               </button>
@@ -1129,25 +1314,10 @@ export default function App() {
     const winTitle = room.winner === 'beppan' ? '別班陣営の単独勝利（横取り）！' : room.winner === 'human' ? '人間陣営の勝利！' : '人狼陣営の勝利！';
     const winStyle = room.winner === 'beppan' ? 'bg-amber-950/60 border-amber-500/60 text-amber-300' : room.winner === 'human' ? 'bg-emerald-950/60 border-emerald-500/60 text-emerald-300' : 'bg-red-950/70 border-red-600/60 text-red-400';
 
-    const isPlayerWin = (p) => {
-      let teamWon = false;
-      if (p.skill === 'beppan') {
-        teamWon = room.winner === 'beppan';
-      } else if (ROLES[p.role]?.team === 'human') {
-        teamWon = room.winner === 'human';
-      } else {
-        teamWon = room.winner === 'wolf';
-      }
-      if (p.skill === 'avenger' && !p.nemesisDeadBeforeMe) {
-        return false;
-      }
-      return teamWon;
-    };
-
     const renderResultRow = (p) => {
       const r = ROLES[p.role] || ROLES.villager;
       const s = p.skill ? SKILLS[p.skill] : null;
-      const won = isPlayerWin(p);
+      const won = isPlayerWinStatic(p, room.winner);
       const avengerFailed = p.skill === 'avenger' && !p.nemesisDeadBeforeMe;
       return (
         <div key={p.uid} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-black/60 border border-stone-800/80 text-xs">
