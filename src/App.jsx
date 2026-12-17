@@ -1451,6 +1451,17 @@ export default function App() {
                   {!skillUsable && <span className="block text-red-400 font-bold mt-0.5">※現在の陣営では発動できません</span>}
                 </div>
               ) : <div className="text-stone-500">秘術：なし</div>}
+              {me?.role === 'werewolf' && (
+                <div className="p-2 rounded-lg bg-red-950/70 border border-red-800/60 text-red-200 font-bold">
+                  🐺 仲間の人狼：
+                  {players.filter((p) => p.role === 'werewolf' && p.uid !== activeUid).length > 0
+                    ? players
+                        .filter((p) => p.role === 'werewolf' && p.uid !== activeUid)
+                        .map((w) => `${w.name}${!w.alive ? '(死亡)' : ''}`)
+                        .join('、')
+                    : 'なし（あなただけ）'}
+                </div>
+              )}
               {me?.nemesisUid && <div className="text-purple-300 font-bold">🎯 宿敵：{room.players[me.nemesisUid]?.name}</div>}
               {me?.skill === 'salaryman' && (
                 <div className="text-sky-300 font-bold">
@@ -1619,6 +1630,7 @@ export default function App() {
                     <div className="space-y-1.5">
                       {alive.filter((p) => p.uid !== activeUid).map((p) => {
                         const blockedConsecutive = myRole.action === 'guard' && !room.allowConsecutiveGuard && me.lastGuardedUid === p.uid;
+                        const isFellowWolf = me?.role === 'werewolf' && p.role === 'werewolf';
                         return (
                           <button
                             key={p.uid}
@@ -1629,11 +1641,14 @@ export default function App() {
                                 ? 'bg-black/30 border-stone-900 text-stone-600 cursor-not-allowed'
                                 : target === p.uid
                                   ? 'bg-indigo-950/80 border-indigo-500 text-indigo-200'
-                                  : 'bg-black/60 border-stone-800 text-stone-200'
+                                  : isFellowWolf
+                                    ? 'bg-red-950/30 border-red-800/50 text-red-200'
+                                    : 'bg-black/60 border-stone-800 text-stone-200'
                             }`}
                           >
                             <span className="truncate">{p.name}</span>
                             {blockedConsecutive && <span className="shrink-0 text-xs text-stone-500">（前夜護衛済）</span>}
+                            {isFellowWolf && <span className="shrink-0 text-xs text-red-400">🐺 仲間</span>}
                           </button>
                         );
                       })}
