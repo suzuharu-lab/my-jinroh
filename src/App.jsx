@@ -41,7 +41,7 @@ const SKILLS = {
   mimic: { id: 'mimic', name: 'モノマネ師', stars: 2, humanOnly: false, uses: 1, timing: 'post_exec', targetMode: 'none', icon: Sparkles, desc: '【1回/処刑後】昼に処刑された人のスキルカードをコピーして自分のものにする。' },
   hypnotist: { id: 'hypnotist', name: '催眠術師', stars: 2, humanOnly: false, uses: 1, timing: 'night', targetMode: 'double', icon: Repeat, desc: '【1回/夜】2人を指定し、その2人のスキルカードを強制的に入れ替える。' },
   tough_guy: { id: 'tough_guy', name: 'タフガイ', stars: 2, humanOnly: true, uses: 0, timing: 'passive', targetMode: 'none', icon: Shield, desc: '【常時】人狼に襲撃されてもすぐには死なず、翌日の投票後に死亡する。（市民陣営限定）' },
-  mayor: { id: 'mayor', name: '社長', stars: 2, humanOnly: true, uses: 0, timing: 'passive', targetMode: 'none', icon: Crown, desc: '【常時】昼の投票時、自分の投票が「2票分」としてカウントされる。（市民陣営限定）' },
+  mayor: { id: 'mayor', name: '社長', stars: 2, humanOnly: true, uses: 0, timing: 'passive', targetMode: 'none', icon: Crown, desc: '【常時】昼の投票時、自分の投票が「2票分」としてカウントされ、同票時は自分の投票先が優先される。（市民陣営限定）' },
   thief: { id: 'thief', name: '泥棒', stars: 2, humanOnly: false, uses: 1, timing: 'night', targetMode: 'single', icon: Hand, desc: '【1回/夜】1人を指定し、その人のスキルカードを奪って自分のものにする。' },
   invisible: { id: 'invisible', name: '透明人間', stars: 2, humanOnly: false, uses: 1, timing: 'night', targetMode: 'self', icon: Eye, desc: '【1回/夜】気配を消し、その晩の襲撃・占い・暗殺・封印などあらゆる対象から外れる。' },
   bomber: { id: 'bomber', name: '爆弾魔', stars: 2, humanOnly: false, uses: 1, timing: 'death_revenge', targetMode: 'single', icon: Bomb, desc: '【死亡時】処刑または襲撃で死亡した際、指定した1人を道連れにする。' },
@@ -218,10 +218,11 @@ export default function App() {
         hostId: user.uid, phase: 'lobby', day: 1,
         roleConfig: { werewolf: 1, seer: 1, knight: 1, medium: 0, madman: 0 },
         allowConsecutiveGuard: false,
+        showVoteCounts: true,
         skillsEnabled: true,
         enabledSkills: ALL_SKILL_KEYS,
         players: { [user.uid]: { uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null, ready: false, joinedAt: Date.now() } },
-        votes: {}, nightActions: {}, nightSkillActions: {}, divineResults: {}, mediumResults: [],
+        votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '', nightActions: {}, nightSkillActions: {}, divineResults: {}, mediumResults: [],
         privateLogs: {}, publicAnnouncements: [], gameLogs: [],
         pendingExecUid: null, pendingBombUid: null, pendingBombNext: null,
         cursedWolfUid: null, lastNightSummary: '', lastExecuted: null, winner: null, createdAt: serverTimestamp(),
@@ -397,7 +398,7 @@ export default function App() {
     });
 
     await updateDoc(doc(db, 'rooms', roomId), {
-      phase: 'role_check', day: 1, players: nextPlayers, votes: {}, nightActions: {}, nightSkillActions: {},
+      phase: 'role_check', day: 1, players: nextPlayers, votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '', nightActions: {}, nightSkillActions: {},
       divineResults: {}, mediumResults: [], privateLogs: {}, publicAnnouncements: [],
       gameLogs: initLogs.length ? [{ title: 'ゲーム開始時', entries: initLogs }] : [],
       pendingExecUid: null, pendingBombUid: null, pendingBombNext: null, cursedWolfUid: null,
@@ -511,32 +512,75 @@ export default function App() {
       counts[targetUid] = (counts[targetUid] || 0) + weight;
     });
 
+    // 投票数内訳（多い順）
+    const voteSummary = Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .map(([uid, count]) => ({ uid, name: room.players[uid]?.name || '不明', count }));
+
     let max = 0, cands = [];
-    Object.entries(counts).forEach(([u, c]) => { if (c > max) { max = c; cands = [u]; } else if (c === max) cands.push(u); });
-    const execUid = cands.length ? pickRandom(cands) : alive[0]?.uid;
+    Object.entries(counts).forEach(([u, c]) => {
+      if (c > max) { max = c; cands = [u]; }
+      else if (c === max) cands.push(u);
+    });
+
+    let execUid = null;
+    let mayorTieBreakMsg = '';
+
+    if (cands.length > 1) {
+      // 同票の場合：社長の投票先が同票候補に含まれていれば優先
+      const mayorPlayer = alive.find((p) => p.skill === 'mayor' && canUseSkill(p));
+      const mayorVoteTarget = mayorPlayer ? mergedVotes[mayorPlayer.uid] : null;
+      if (mayorVoteTarget && cands.includes(mayorVoteTarget)) {
+        execUid = mayorVoteTarget;
+        mayorTieBreakMsg = `👑 同票のため、社長の投票先（${room.players[execUid]?.name}）が優先的に処刑対象となりました！`;
+      } else {
+        execUid = pickRandom(cands);
+      }
+    } else {
+      execUid = cands[0] || alive[0]?.uid;
+    }
+
+    const initialVoteLogs = [];
+    if (room.showVoteCounts !== false && voteSummary.length > 0) {
+      initialVoteLogs.push(`📊 投票結果：${voteSummary.map((v) => `${v.name} ${v.count}票`).join(' / ')}`);
+    }
+    if (mayorTieBreakMsg) {
+      initialVoteLogs.push(mayorTieBreakMsg);
+    }
 
     const hasPostExecSkill = alive.some((p) => (p.skill === 'lawyer' || p.skill === 'mimic') && canUseSkill(p) && p.skillUses > 0 && p.uid !== execUid);
     if (hasPostExecSkill && execUid) {
       await updateDoc(doc(db, 'rooms', roomId), {
         votes: mergedVotes,
-        pendingVoteLogs: [],
+        pendingVoteSummary: voteSummary,
+        pendingMayorTieBreak: mayorTieBreakMsg,
+        pendingVoteLogs: initialVoteLogs,
         pendingExecUid: execUid,
         lawyerUsedThisTurn: false,
         mimicUsedThisTurn: false,
         phase: 'post_exec',
       });
     } else {
-      await finalizeExecution(execUid, false, null, [], []);
+      await finalizeExecution(execUid, false, null, [], initialVoteLogs, voteSummary, mayorTieBreakMsg);
     }
   };
 
-  const finalizeExecution = async (execUid, savedByLawyer, customPlayers = null, extraNotes = [], overrideVoteLogs = null) => {
+  const finalizeExecution = async (execUid, savedByLawyer, customPlayers = null, extraNotes = [], overrideVoteLogs = null, overrideVoteSummary = null, overrideMayorMsg = null) => {
     const nextPlayers = customPlayers ? { ...customPlayers } : { ...room.players };
     const nextPrivateLogs = { ...(room.privateLogs || {}) };
     const notes = [...extraNotes];
     const med = [...(room.mediumResults || [])];
     const logEntries = [...(overrideVoteLogs || room.pendingVoteLogs || [])];
+    const voteSummary = overrideVoteSummary ?? room.pendingVoteSummary;
+    const mayorMsg = overrideMayorMsg ?? room.pendingMayorTieBreak;
     let lastExecName = '';
+
+    if (room.showVoteCounts !== false && Array.isArray(voteSummary) && voteSummary.length > 0) {
+      notes.push(`📊 投票結果：${voteSummary.map((v) => `${v.name} ${v.count}票`).join(' / ')}`);
+    }
+    if (mayorMsg) {
+      notes.push(mayorMsg);
+    }
 
     if (savedByLawyer) {
       const msg = `⚖️ 弁護士の「異議あり！」により、${nextPlayers[execUid]?.name} の処刑は無効となりました！`;
@@ -568,7 +612,7 @@ export default function App() {
       await updateDoc(doc(db, 'rooms', roomId), {
         players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs,
         publicAnnouncements: notes, pendingBombUid: execUid, pendingBombNext: 'night',
-        pendingVoteLogs: [], cursedWolfUid: null, phase: 'bomb_revenge',
+        pendingVoteLogs: [], pendingVoteSummary: null, pendingMayorTieBreak: '', cursedWolfUid: null, phase: 'bomb_revenge',
       });
       return;
     }
@@ -576,8 +620,8 @@ export default function App() {
     const win = checkWin(nextPlayers);
     if (win) await saveGameHistory(win, nextPlayers, room.day, roomId);
     await updateDoc(doc(db, 'rooms', roomId), win
-      ? { players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], winner: win, cursedWolfUid: null, phase: 'result' }
-      : { players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], nightActions: {}, nightSkillActions: {}, cursedWolfUid: null, phase: 'night' }
+      ? { players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], pendingVoteSummary: null, pendingMayorTieBreak: '', winner: win, cursedWolfUid: null, phase: 'result' }
+      : { players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], pendingVoteSummary: null, pendingMayorTieBreak: '', nightActions: {}, nightSkillActions: {}, cursedWolfUid: null, phase: 'night' }
     );
   };
 
@@ -912,7 +956,7 @@ export default function App() {
     players.forEach((p) => { rp[p.uid] = { ...p, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null, ready: p.isBot ? true : false }; });
     setControlUid('');
     updateDoc(doc(db, 'rooms', roomId), {
-      phase: 'lobby', day: 1, players: rp, votes: {}, nightActions: {}, nightSkillActions: {},
+      phase: 'lobby', day: 1, players: rp, votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '', nightActions: {}, nightSkillActions: {},
       divineResults: {}, mediumResults: [], privateLogs: {}, publicAnnouncements: [], gameLogs: [],
       pendingExecUid: null, pendingBombUid: null, pendingVoteLogs: [], cursedWolfUid: null, lastNightSummary: '', lastExecuted: null, winner: null,
     });
@@ -1145,7 +1189,7 @@ export default function App() {
             </div>
 
             <div className="bg-stone-950/85 border border-stone-800 rounded-2xl p-4 space-y-2">
-              <div className="font-serif font-bold text-sm text-amber-200">役職構成</div>
+              <div className="font-serif font-bold text-sm text-amber-200">役職構成・ルール設定</div>
               {['werewolf', 'seer', 'knight', 'medium', 'madman'].map((k) => {
                 const r = ROLES[k]; const Icon = r.icon;
                 return (
@@ -1174,6 +1218,22 @@ export default function App() {
                   </button>
                 ) : (
                   <span className="text-xs font-bold text-stone-300">{room.allowConsecutiveGuard ? '連続可' : '連続禁止'}</span>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-stone-800">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                  <BarChart3 className="w-4 h-4" />処刑決定時の投票数表示
+                </div>
+                {isHost ? (
+                  <button
+                    onClick={() => updateDoc(doc(db, 'rooms', roomId), { showVoteCounts: !(room.showVoteCounts !== false) })}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold border ${room.showVoteCounts !== false ? 'bg-emerald-900/60 border-emerald-500/60 text-emerald-200' : 'bg-stone-900 border-stone-700 text-stone-300'}`}
+                  >
+                    {room.showVoteCounts !== false ? '表示' : '非表示'}
+                  </button>
+                ) : (
+                  <span className="text-xs font-bold text-stone-300">{room.showVoteCounts !== false ? '表示' : '非表示'}</span>
                 )}
               </div>
             </div>
@@ -1558,7 +1618,7 @@ export default function App() {
             <div className="bg-stone-950/90 border border-red-900/60 rounded-2xl p-4 space-y-3 shadow-2xl">
               <div className="font-serif font-bold text-sm text-red-300">処刑する者を指名 ({Object.keys(room.votes || {}).length}/{alive.length}人完了)</div>
               {me?.skill === 'mayor' && skillUsable && (
-                <div className="text-xs text-amber-300 font-bold">👑 社長パッシブ発動中：あなたの投票は「2票分」になります</div>
+                <div className="text-xs text-amber-300 font-bold">👑 社長パッシブ発動中：あなたの投票は「2票分」になり、同票時は優先されます</div>
               )}
               {room.cursedWolfUid === activeUid && (
                 <div className="text-xs text-red-400 font-bold">🎎 呪いの人形により、今日のあなたの投票は無効化されます</div>
@@ -1582,6 +1642,25 @@ export default function App() {
             <div className="bg-stone-950/90 border-2 border-amber-700/60 rounded-2xl p-5 space-y-3 text-center shadow-2xl">
               <div className="text-xs text-amber-400 font-bold tracking-widest">処刑対象が決定しました</div>
               <div className="text-2xl font-serif font-black text-red-400">処刑予定：{room.players[room.pendingExecUid]?.name}</div>
+
+              {room.pendingMayorTieBreak && (
+                <div className="p-2.5 rounded-xl bg-amber-950/60 border border-amber-600/60 text-amber-200 text-xs font-bold">
+                  {room.pendingMayorTieBreak}
+                </div>
+              )}
+
+              {room.showVoteCounts !== false && Array.isArray(room.pendingVoteSummary) && room.pendingVoteSummary.length > 0 && (
+                <div className="p-3 rounded-xl bg-black/60 border border-stone-800 text-left space-y-1 text-xs">
+                  <div className="font-bold text-amber-300 mb-1">📊 投票数の内訳</div>
+                  {room.pendingVoteSummary.map((v) => (
+                    <div key={v.uid} className="flex justify-between text-stone-200">
+                      <span>{v.name}</span>
+                      <span className="font-mono font-bold text-amber-300">{v.count} 票</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <p className="text-xs text-stone-400">対象スキル（弁護士・モノマネ師）を持つ人は発動できます。</p>
 
               {me?.alive && me?.skill === 'lawyer' && skillUsable && me?.skillUses > 0 && me.uid !== room.pendingExecUid && (
