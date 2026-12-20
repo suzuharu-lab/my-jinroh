@@ -219,6 +219,7 @@ export default function App() {
         roleConfig: { werewolf: 1, seer: 1, knight: 1, medium: 0, madman: 0 },
         allowConsecutiveGuard: false,
         showVoteCounts: true,
+        firstDaySeerMode: 'white', // 'white'（確定白） | 'free'（自由に選べる）
         skillsEnabled: true,
         enabledSkills: ALL_SKILL_KEYS,
         players: { [user.uid]: { uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null, ready: false, joinedAt: Date.now() } },
@@ -397,9 +398,24 @@ export default function App() {
       }
     });
 
+    const initDivine = {};
+    if (room.firstDaySeerMode !== 'free') {
+      const seers = Object.values(nextPlayers).filter((p) => p.role === 'seer');
+      seers.forEach((s) => {
+        const whiteCands = Object.values(nextPlayers).filter(
+          (o) => o.uid !== s.uid && o.role !== 'werewolf'
+        );
+        if (whiteCands.length > 0) {
+          const picked = pickRandom(whiteCands);
+          initDivine[s.uid] = { 0: { targetName: `${picked.name}（初日確定白）`, isWolf: false } };
+          initLogs.push(`🔮 占い師 ${s.name} に初日確定白（${picked.name}）が通知された`);
+        }
+      });
+    }
+
     await updateDoc(doc(db, 'rooms', roomId), {
       phase: 'role_check', day: 1, players: nextPlayers, votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '', nightActions: {}, nightSkillActions: {},
-      divineResults: {}, mediumResults: [], privateLogs: {}, publicAnnouncements: [],
+      divineResults: initDivine, mediumResults: [], privateLogs: {}, publicAnnouncements: [],
       gameLogs: initLogs.length ? [{ title: 'ゲーム開始時', entries: initLogs }] : [],
       pendingExecUid: null, pendingBombUid: null, pendingBombNext: null, cursedWolfUid: null,
       lastNightSummary: '', lastExecuted: null, winner: null,
@@ -512,7 +528,6 @@ export default function App() {
       counts[targetUid] = (counts[targetUid] || 0) + weight;
     });
 
-    // 投票数内訳（多い順）
     const voteSummary = Object.entries(counts)
       .sort((a, b) => b[1] - a[1])
       .map(([uid, count]) => ({ uid, name: room.players[uid]?.name || '不明', count }));
@@ -527,7 +542,6 @@ export default function App() {
     let mayorTieBreakMsg = '';
 
     if (cands.length > 1) {
-      // 同票の場合：社長の投票先が同票候補に含まれていれば優先
       const mayorPlayer = alive.find((p) => p.skill === 'mayor' && canUseSkill(p));
       const mayorVoteTarget = mayorPlayer ? mergedVotes[mayorPlayer.uid] : null;
       if (mayorVoteTarget && cands.includes(mayorVoteTarget)) {
@@ -1236,6 +1250,32 @@ export default function App() {
                   <span className="text-xs font-bold text-stone-300">{room.showVoteCounts !== false ? '表示' : '非表示'}</span>
                 )}
               </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-stone-800">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                  <Eye className="w-4 h-4" />占い師の初日ルール
+                </div>
+                {isHost ? (
+                  <button
+                    onClick={() =>
+                      updateDoc(doc(db, 'rooms', roomId), {
+                        firstDaySeerMode: room.firstDaySeerMode === 'free' ? 'white' : 'free',
+                      })
+                    }
+                    className={`px-3 py-1 rounded-lg text-xs font-bold border ${
+                      room.firstDaySeerMode === 'free'
+                        ? 'bg-sky-900/60 border-sky-500/60 text-sky-200'
+                        : 'bg-emerald-900/60 border-emerald-500/60 text-emerald-200'
+                    }`}
+                  >
+                    {room.firstDaySeerMode === 'free' ? '自由に選べる' : '確定白'}
+                  </button>
+                ) : (
+                  <span className="text-xs font-bold text-stone-300">
+                    {room.firstDaySeerMode === 'free' ? '自由に選べる' : '確定白'}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="bg-stone-950/85 border border-amber-900/40 rounded-2xl p-4 space-y-3">
@@ -1351,6 +1391,57 @@ export default function App() {
                         {boss ? `💼 この村の社長：【${boss.name}】（確定市民陣営）` : '💼 この村には「社長」がいません'}
                       </div>
                     )}
+                  </div>
+                )}
+
+                {me?.role === 'seer' && (
+                  <div className="p-4 rounded-2xl border bg-sky-950/50 border-sky-600/60 space-y-2 text-left">
+                    <div className="text-xs font-bold text-sky-300">
+                      🔮 初日占い（{room.firstDaySeerMode === 'free' ? '自由に選べる' : '確定白'}）
+                    </div>
+                    {room.divineResults?.[activeUid]?.[0] ? (
+                      <div className="text-sm font-bold text-stone-100">
+                        結果：{room.divineResults[activeUid][0].targetName} →{' '}
+                        <span className={room.divineResults[activeUid][0].isWolf ? 'text-red-400' : 'text-emerald-400'}>
+                          {room.divineResults[activeUid][0].isWolf ? '人狼' : '人間'}
+                        </span>
+                      </div>
+                    ) : room.firstDaySeerMode === 'free' ? (
+                      <>
+                        <select
+                          value={target}
+                          onChange={(e) => setTarget(e.target.value)}
+                          className="w-full p-2.5 rounded-xl bg-black border border-stone-700 text-xs text-stone-100"
+                        >
+                          <option value="">占う相手を選択…</option>
+                          {players.filter((p) => p.uid !== activeUid).map((p) => (
+                            <option key={p.uid} value={p.uid}>{p.name}</option>
+                          ))}
+                        </select>
+                        <button
+                          disabled={!target}
+                          onClick={async () => {
+                            const tp = room.players[target];
+                            if (!tp) return;
+                            const isW = tp.role === 'werewolf';
+                            await updateDoc(doc(db, 'rooms', roomId), {
+                              [`divineResults.${activeUid}.0`]: { targetName: tp.name, isWolf: isW },
+                              gameLogs: [
+                                ...(room.gameLogs || []),
+                                {
+                                  title: '初日占い',
+                                  entries: [`🔮 ${me.name}（占い師）が ${tp.name} を占う → ${isW ? '人狼' : '人間'}`],
+                                },
+                              ],
+                            });
+                            setTarget('');
+                          }}
+                          className="w-full py-2.5 rounded-xl bg-sky-700 hover:bg-sky-600 disabled:opacity-40 text-white font-bold text-xs"
+                        >
+                          この人を占う
+                        </button>
+                      </>
+                    ) : null}
                   </div>
                 )}
 
@@ -1542,7 +1633,16 @@ export default function App() {
           {me?.role === 'seer' && Object.keys(myDivines).length > 0 && (
             <div className="p-3 rounded-xl bg-sky-950/50 border border-sky-700/50 text-xs space-y-1">
               <div className="font-bold text-sky-300">🔮 占いの啓示</div>
-              {Object.entries(myDivines).map(([d, v]) => <div key={d}>{d}日目：{v.targetName} → <strong className={v.isWolf ? 'text-red-400' : 'text-emerald-400'}>{v.isWolf ? '人狼' : '人間'}</strong></div>)}
+              {Object.entries(myDivines)
+                .sort((a, b) => Number(a[0]) - Number(b[0]))
+                .map(([d, v]) => (
+                  <div key={d}>
+                    {d === '0' ? '初日' : `${d}日目`}：{v.targetName} →{' '}
+                    <strong className={v.isWolf ? 'text-red-400' : 'text-emerald-400'}>
+                      {v.isWolf ? '人狼' : '人間'}
+                    </strong>
+                  </div>
+                ))}
             </div>
           )}
           {me?.role === 'medium' && (room.mediumResults || []).length > 0 && (
