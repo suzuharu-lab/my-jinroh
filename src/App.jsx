@@ -155,10 +155,17 @@ export default function App() {
   const [showSkillSelect, setShowSkillSelect] = useState(false);
   const [controlUid, setControlUid] = useState('');
 
+  // 確認モーダル用ステート
+  const [confirmState, setConfirmState] = useState(null); // { message: string, onConfirm: () => void }
+
   // 管理者ダッシュボード用ステート
   const [showAdmin, setShowAdmin] = useState(false);
   const [historyList, setHistoryList] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+
+  const askConfirm = (message, onConfirm) => {
+    setConfirmState({ message, onConfirm });
+  };
 
   useEffect(() => {
     setPersistence(auth, browserSessionPersistence)
@@ -185,7 +192,15 @@ export default function App() {
     setTarget('');
     setSkillTarget('');
     setSkillTarget2('');
-    if (room?.phase === 'day') { setSec(180); setRunning(false); }
+    if (room?.phase === 'day') {
+      setSec(180);
+      setRunning(false);
+    } else if (room?.phase === 'night') {
+      setSec(30);
+      setRunning(true);
+    } else {
+      setRunning(false);
+    }
   }, [room?.phase, room?.day, controlUid]);
 
   const loadHistory = async () => {
@@ -234,7 +249,6 @@ export default function App() {
   };
 
   const joinRoom = async () => {
-    // 隠しコマンド判定：名前が admin=stats かつ 招待コードが 2318
     if (name.trim() === 'admin=stats' && codeIn === '2318') {
       setErr('');
       setShowAdmin(true);
@@ -977,6 +991,36 @@ export default function App() {
     setMemos({});
   };
 
+  // --- 確認モーダル（はい / いいえ） ---
+  const renderConfirmModal = () => {
+    if (!confirmState) return null;
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+        <div className="w-full max-w-xs bg-stone-950 border-2 border-amber-600/70 rounded-2xl p-5 space-y-4 text-center shadow-2xl">
+          <div className="font-serif font-bold text-base text-amber-200 leading-relaxed">{confirmState.message}</div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              onClick={() => setConfirmState(null)}
+              className="py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-300 font-bold text-sm"
+            >
+              いいえ
+            </button>
+            <button
+              onClick={() => {
+                const fn = confirmState.onConfirm;
+                setConfirmState(null);
+                fn();
+              }}
+              className="py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-stone-950 font-extrabold text-sm"
+            >
+              はい
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   // --- 0. 管理者ダッシュボード（隠し画面） ---
   if (showAdmin) {
     const totalGames = historyList.length;
@@ -1158,6 +1202,7 @@ export default function App() {
 
     return (
       <WolfBackdrop mode="top">
+        {renderConfirmModal()}
         <div className="p-4 pb-16">
           <div className="max-w-md mx-auto space-y-4">
             <div className="flex items-center justify-between bg-stone-950/90 border border-amber-900/50 rounded-2xl p-4 shadow-lg">
@@ -1321,7 +1366,7 @@ export default function App() {
             </div>
 
             {isHost ? (
-              <button onClick={startGame} className="w-full py-4 rounded-2xl bg-gradient-to-r from-red-900 via-red-800 to-red-900 hover:from-red-800 hover:to-red-800 border border-amber-500/50 font-serif font-extrabold tracking-wider text-amber-100 shadow-lg flex items-center justify-center gap-2"><Play className="w-5 h-5 text-amber-300" />運命の配役を開始する</button>
+              <button onClick={() => askConfirm('配役を開始してゲームに進みますか？', startGame)} className="w-full py-4 rounded-2xl bg-gradient-to-r from-red-900 via-red-800 to-red-900 hover:from-red-800 hover:to-red-800 border border-amber-500/50 font-serif font-extrabold tracking-wider text-amber-100 shadow-lg flex items-center justify-center gap-2"><Play className="w-5 h-5 text-amber-300" />運命の配役を開始する</button>
             ) : (
               <div className="text-center p-4 rounded-2xl bg-stone-950/80 border border-stone-800 text-sm text-stone-400">村長（ホスト）の開始を待っています…</div>
             )}
@@ -1341,6 +1386,7 @@ export default function App() {
 
     return (
       <WolfBackdrop mode="night">
+        {renderConfirmModal()}
         <div className="min-h-screen flex items-center justify-center p-4">
           <div className="w-full max-w-md space-y-5">
             {isHost && players.some((p) => p.isBot) && (
@@ -1452,7 +1498,7 @@ export default function App() {
             )}
             <div className="bg-stone-950/85 border border-stone-800 rounded-2xl p-4 flex items-center justify-between gap-2">
               <span className="text-sm text-stone-400">確認済み：{players.filter((p) => p.ready).length} / {players.length}人</span>
-              {isHost && <button onClick={() => updateDoc(doc(db, 'rooms', roomId), { phase: 'day', votes: {}, nightActions: {}, nightSkillActions: {} })} className="shrink-0 whitespace-nowrap px-4 py-2 rounded-xl bg-amber-600 text-stone-950 font-serif font-bold text-sm flex items-center gap-1">昼の議論へ<ChevronRight className="w-4 h-4" /></button>}
+              {isHost && <button onClick={() => askConfirm('昼の議論に進みますか？', () => updateDoc(doc(db, 'rooms', roomId), { phase: 'day', votes: {}, nightActions: {}, nightSkillActions: {} }))} className="shrink-0 whitespace-nowrap px-4 py-2 rounded-xl bg-amber-600 text-stone-950 font-serif font-bold text-sm flex items-center gap-1">昼の議論へ<ChevronRight className="w-4 h-4" /></button>}
             </div>
           </div>
         </div>
@@ -1489,6 +1535,7 @@ export default function App() {
 
     return (
       <WolfBackdrop mode="result">
+        {renderConfirmModal()}
         <div className="p-4 pb-16">
           <div className="w-full max-w-md mx-auto space-y-5">
             <div className={`p-7 rounded-3xl border-2 text-center space-y-2 shadow-2xl ${winStyle}`}>
@@ -1529,7 +1576,7 @@ export default function App() {
               </div>
             )}
 
-            {isHost && <button onClick={backLobby} className="w-full py-4 rounded-2xl bg-gradient-to-r from-red-900 to-amber-900 border border-amber-500/40 font-serif font-bold text-amber-100 flex items-center justify-center gap-2"><RotateCcw className="w-5 h-5" />ロビー（村）へ戻る</button>}
+            {isHost && <button onClick={() => askConfirm('ロビー（村）へ戻りますか？', backLobby)} className="w-full py-4 rounded-2xl bg-gradient-to-r from-red-900 to-amber-900 border border-amber-500/40 font-serif font-bold text-amber-100 flex items-center justify-center gap-2"><RotateCcw className="w-5 h-5" />ロビー（村）へ戻る</button>}
           </div>
         </div>
       </WolfBackdrop>
@@ -1548,8 +1595,14 @@ export default function App() {
   const hasBots = players.some((p) => p.isBot);
   const bgMode = room.phase === 'day' ? 'day' : (room.phase === 'vote' || room.phase === 'post_exec' || room.phase === 'bomb_revenge') ? 'vote' : 'night';
 
+  const nightRoleActors = alive.filter((p) => ROLES[p.role]?.action);
+  const nightRoleDoneCount = nightRoleActors.filter((p) => Boolean(room.nightActions?.[p.uid])).length;
+  const nightSkillActors = alive.filter((p) => p.skill && canUseSkill(p) && SKILLS[p.skill]?.timing === 'night' && p.skillUses > 0);
+  const nightSkillDoneCount = nightSkillActors.filter((p) => Boolean(room.nightSkillActions?.[p.uid])).length;
+
   return (
     <WolfBackdrop mode={bgMode}>
+      {renderConfirmModal()}
       <div className="p-4 pb-24">
         <div className="max-w-md mx-auto space-y-4">
           {isHost && hasBots && (
@@ -1676,7 +1729,7 @@ export default function App() {
                     <option value="">処刑する対象を選択…</option>
                     {alive.filter((p) => p.uid !== activeUid).map((p) => <option key={p.uid} value={p.uid}>{p.name}</option>)}
                   </select>
-                  <button onClick={triggerDictator} disabled={!skillTarget} className="w-full py-2 rounded-lg bg-amber-600 text-stone-950 font-extrabold text-xs disabled:opacity-40">
+                  <button onClick={() => askConfirm('独裁者を発動してこの人を処刑しますか？', triggerDictator)} disabled={!skillTarget} className="w-full py-2 rounded-lg bg-amber-600 text-stone-950 font-extrabold text-xs disabled:opacity-40">
                     議論を強制終了してこの人を処刑する！
                   </button>
                 </div>
@@ -1709,7 +1762,7 @@ export default function App() {
                 )}
               </div>
 
-              {isHost && <button onClick={() => updateDoc(doc(db, 'rooms', roomId), { phase: 'vote', votes: {} })} className="w-full py-3.5 rounded-xl bg-red-900 hover:bg-red-800 border border-red-600/50 font-serif font-bold tracking-wider text-stone-100">処刑の投票へ進む</button>}
+              {isHost && <button onClick={() => askConfirm('処刑の投票へ進みますか？', () => updateDoc(doc(db, 'rooms', roomId), { phase: 'vote', votes: {} }))} className="w-full py-3.5 rounded-xl bg-red-900 hover:bg-red-800 border border-red-600/50 font-serif font-bold tracking-wider text-stone-100">処刑の投票へ進む</button>}
             </div>
           )}
 
@@ -1733,7 +1786,7 @@ export default function App() {
                   <button onClick={() => target && updateDoc(doc(db, 'rooms', roomId), { [`votes.${activeUid}`]: target })} disabled={!target} className="w-full py-3 rounded-xl bg-red-800 hover:bg-red-700 disabled:opacity-40 font-serif font-bold text-white">この者に投票する</button>
                 </>
               ) : <div className="text-center py-4 text-sm text-emerald-400 font-bold">✓ 投票完了（未投票Botは締切時に自動投票されます）</div>}
-              {isHost && <button onClick={resolveVotes} className="w-full py-3 rounded-xl bg-amber-600 text-stone-950 font-serif font-extrabold">開票して処刑を実行する</button>}
+              {isHost && <button onClick={() => askConfirm('開票して処刑を実行しますか？', resolveVotes)} className="w-full py-3 rounded-xl bg-amber-600 text-stone-950 font-serif font-extrabold">開票して処刑を実行する</button>}
             </div>
           )}
 
@@ -1774,7 +1827,7 @@ export default function App() {
                 </button>
               )}
               {isHost && (
-                <button onClick={() => finalizeExecution(room.pendingExecUid, false)} className="w-full py-3 rounded-xl bg-red-800 hover:bg-red-700 font-serif font-bold text-white text-sm">
+                <button onClick={() => askConfirm('処刑を確定して夜へ進みますか？', () => finalizeExecution(room.pendingExecUid, false))} className="w-full py-3 rounded-xl bg-red-800 hover:bg-red-700 font-serif font-bold text-white text-sm">
                   処刑を確定して夜へ進む
                 </button>
               )}
@@ -1802,6 +1855,32 @@ export default function App() {
           {/* === フェーズ：夜の行動 === */}
           {room.phase === 'night' && (
             <div className="space-y-3">
+              <div className="bg-stone-950/90 border border-indigo-800/60 rounded-2xl p-4 space-y-2.5 shadow-xl">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-serif font-bold text-indigo-200 flex items-center gap-1.5">
+                    <Moon className="w-4 h-4 text-indigo-400" />夜の制限時間（30秒）
+                  </span>
+                  <span className={`font-mono text-2xl font-black ${sec === 0 ? 'text-red-400 animate-pulse' : 'text-amber-300'}`}>
+                    0:{sec.toString().padStart(2, '0')}
+                  </span>
+                </div>
+                {sec === 0 && (
+                  <div className="text-[11px] font-bold text-red-300 text-center bg-red-950/50 border border-red-800/50 rounded-lg py-1">
+                    時間終了！ホストがボタンを押すと夜が明けます
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-stone-800">
+                  <div className="p-2 rounded-xl bg-black/60 border border-stone-800 flex items-center justify-between">
+                    <span className="text-stone-400">役職行動</span>
+                    <span className="font-mono font-bold text-indigo-300">{nightRoleDoneCount} / {nightRoleActors.length}人</span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-black/60 border border-stone-800 flex items-center justify-between">
+                    <span className="text-stone-400">秘術発動</span>
+                    <span className="font-mono font-bold text-amber-300">{nightSkillDoneCount} / {nightSkillActors.length}人</span>
+                  </div>
+                </div>
+              </div>
+
               <div className="bg-stone-950/90 border border-stone-800 rounded-2xl p-4 space-y-3 shadow-xl">
                 <div className="font-serif font-bold text-sm flex items-center gap-2 text-indigo-200"><Moon className="w-4 h-4 text-indigo-400" />夜の役職行動（{myRole.name}）</div>
                 {me?.alive && myRole.action && !hasActedRole ? (
@@ -1875,7 +1954,7 @@ export default function App() {
               )}
 
               {isHost && (
-                <button onClick={resolveNight} className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-700 to-amber-600 hover:from-amber-600 hover:to-amber-500 text-stone-950 font-serif font-extrabold tracking-wider">
+                <button onClick={() => askConfirm('夜明けを迎えて結果を解決しますか？', resolveNight)} className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-700 to-amber-600 hover:from-amber-600 hover:to-amber-500 text-stone-950 font-serif font-extrabold tracking-wider">
                   夜明けを迎える（結果を解決）
                 </button>
               )}
