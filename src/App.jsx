@@ -36,7 +36,7 @@ const SKILLS = {
   dictator: { id: 'dictator', name: '独裁者', stars: 3, humanOnly: true, uses: 1, timing: 'day', targetMode: 'single', icon: Gavel, desc: '【1回/昼】議論を強制終了し、投票なしで1人を即座に処刑する。（市民陣営限定）' },
 
   // ★★
-  lawyer: { id: 'lawyer', name: '弁護士', stars: 2, humanOnly: true, uses: 1, timing: 'post_exec', targetMode: 'none', icon: Scale, desc: '【1回/処刑後】処刑決定直後に「異議あり！」でその日の処刑を無効にする。（市民陣営限定）' },
+  lawyer: { id: 'lawyer', name: '弁護士', stars: 2, humanOnly: false, nonWolfOnly: true, uses: 1, timing: 'post_exec', targetMode: 'none', icon: Scale, desc: '【1回/処刑後】処刑決定直後に「異議あり！」でその日の処刑を無効にする。（人間限定・裏切り者可）' },
   doctor: { id: 'doctor', name: '医者', stars: 2, humanOnly: false, uses: 1, timing: 'night', targetMode: 'single', icon: HeartPulse, desc: '【1回/夜】勘で1人を指定し、その晩に襲撃か暗殺で死亡していれば翌朝蘇生させる。' },
   mimic: { id: 'mimic', name: 'モノマネ師', stars: 2, humanOnly: false, uses: 1, timing: 'post_exec', targetMode: 'none', icon: Sparkles, desc: '【1回/処刑後】昼に処刑された人のスキルカードをコピーして自分のものにする。' },
   hypnotist: { id: 'hypnotist', name: '催眠術師', stars: 2, humanOnly: false, uses: 1, timing: 'night', targetMode: 'double', icon: Repeat, desc: '【1回/夜】2人を指定し、その2人のスキルカードを強制的に入れ替える。' },
@@ -156,7 +156,7 @@ export default function App() {
   const [controlUid, setControlUid] = useState('');
 
   // 確認モーダル用ステート
-  const [confirmState, setConfirmState] = useState(null); // { message: string, onConfirm: () => void }
+  const [confirmState, setConfirmState] = useState(null);
 
   // 管理者ダッシュボード用ステート
   const [showAdmin, setShowAdmin] = useState(false);
@@ -234,11 +234,12 @@ export default function App() {
         roleConfig: { werewolf: 1, seer: 1, knight: 1, medium: 0, madman: 0 },
         allowConsecutiveGuard: false,
         showVoteCounts: true,
-        firstDaySeerMode: 'white', // 'white'（確定白） | 'free'（自由に選べる）
+        firstDaySeerMode: 'white',
         skillsEnabled: true,
         enabledSkills: ALL_SKILL_KEYS,
         players: { [user.uid]: { uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null, ready: false, joinedAt: Date.now() } },
-        votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '', nightActions: {}, nightSkillActions: {}, divineResults: {}, mediumResults: [],
+        votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '', nightActions: {}, nightSkillActions: {}, nightReady: {},
+        divineResults: {}, mediumResults: [],
         privateLogs: {}, publicAnnouncements: [], gameLogs: [],
         pendingExecUid: null, pendingBombUid: null, pendingBombNext: null,
         cursedWolfUid: null, lastNightSummary: '', lastExecuted: null, winner: null, createdAt: serverTimestamp(),
@@ -428,7 +429,8 @@ export default function App() {
     }
 
     await updateDoc(doc(db, 'rooms', roomId), {
-      phase: 'role_check', day: 1, players: nextPlayers, votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '', nightActions: {}, nightSkillActions: {},
+      phase: 'role_check', day: 1, players: nextPlayers, votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '',
+      nightActions: {}, nightSkillActions: {}, nightReady: {},
       divineResults: initDivine, mediumResults: [], privateLogs: {}, publicAnnouncements: [],
       gameLogs: initLogs.length ? [{ title: 'ゲーム開始時', entries: initLogs }] : [],
       pendingExecUid: null, pendingBombUid: null, pendingBombNext: null, cursedWolfUid: null,
@@ -449,6 +451,7 @@ export default function App() {
     } else if (room.phase === 'night') {
       const nextRoleActs = { ...(room.nightActions || {}) };
       const nextSkillActs = { ...(room.nightSkillActions || {}) };
+      const nextReady = { ...(room.nightReady || {}) };
       alive.filter((p) => p.isBot).forEach((bot) => {
         const r = ROLES[bot.role];
         let others = alive.filter((t) => t.uid !== bot.uid);
@@ -472,8 +475,9 @@ export default function App() {
             nextSkillActs[bot.uid] = { uid: bot.uid, skill: bot.skill, target: shuffled[0].uid, target2: shuffled[1].uid };
           }
         }
+        nextReady[bot.uid] = true;
       });
-      await updateDoc(doc(db, 'rooms', roomId), { nightActions: nextRoleActs, nightSkillActions: nextSkillActs });
+      await updateDoc(doc(db, 'rooms', roomId), { nightActions: nextRoleActs, nightSkillActions: nextSkillActs, nightReady: nextReady });
     } else if (room.phase === 'bomb_revenge' && room.players[room.pendingBombUid]?.isBot) {
       const cands = alive.filter((p) => p.uid !== room.pendingBombUid);
       if (cands.length > 0) await executeBombRevenge(pickRandom(cands).uid);
@@ -522,7 +526,7 @@ export default function App() {
     if (win) await saveGameHistory(win, nextPlayers, room.day, roomId);
     await updateDoc(doc(db, 'rooms', roomId), win
       ? { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs, publicAnnouncements: [note], winner: win, phase: 'result' }
-      : { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs, publicAnnouncements: [note], nightActions: {}, nightSkillActions: {}, cursedWolfUid: null, phase: 'night' }
+      : { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs, publicAnnouncements: [note], nightActions: {}, nightSkillActions: {}, nightReady: {}, cursedWolfUid: null, phase: 'night' }
     );
   };
 
@@ -649,7 +653,7 @@ export default function App() {
     if (win) await saveGameHistory(win, nextPlayers, room.day, roomId);
     await updateDoc(doc(db, 'rooms', roomId), win
       ? { players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], pendingVoteSummary: null, pendingMayorTieBreak: '', winner: win, cursedWolfUid: null, phase: 'result' }
-      : { players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], pendingVoteSummary: null, pendingMayorTieBreak: '', nightActions: {}, nightSkillActions: {}, cursedWolfUid: null, phase: 'night' }
+      : { players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], pendingVoteSummary: null, pendingMayorTieBreak: '', nightActions: {}, nightSkillActions: {}, nightReady: {}, cursedWolfUid: null, phase: 'night' }
     );
   };
 
@@ -699,9 +703,9 @@ export default function App() {
       await saveGameHistory(win, nextPlayers, room.day, roomId);
       await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null, winner: win, phase: 'result' });
     } else if (nextPhase === 'day') {
-      await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null, day: (room.day || 1) + 1, votes: {}, nightActions: {}, nightSkillActions: {}, phase: 'day' });
+      await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null, day: (room.day || 1) + 1, votes: {}, nightActions: {}, nightSkillActions: {}, nightReady: {}, phase: 'day' });
     } else {
-      await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null, nightActions: {}, nightSkillActions: {}, phase: 'night' });
+      await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null, nightActions: {}, nightSkillActions: {}, nightReady: {}, phase: 'night' });
     }
   };
 
@@ -975,7 +979,7 @@ export default function App() {
     if (win) await saveGameHistory(win, nextPlayers, room.day, roomId);
     await updateDoc(doc(db, 'rooms', roomId), win
       ? { players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, gameLogs: nextLogs, lastNightSummary: summary, publicAnnouncements: announcements, winner: win, phase: 'result' }
-      : { players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, gameLogs: nextLogs, lastNightSummary: summary, publicAnnouncements: announcements, cursedWolfUid: nextCursedWolf, day: (room.day || 1) + 1, votes: {}, nightActions: {}, nightSkillActions: {}, phase: 'day' }
+      : { players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, gameLogs: nextLogs, lastNightSummary: summary, publicAnnouncements: announcements, cursedWolfUid: nextCursedWolf, day: (room.day || 1) + 1, votes: {}, nightActions: {}, nightSkillActions: {}, nightReady: {}, phase: 'day' }
     );
   };
 
@@ -984,7 +988,8 @@ export default function App() {
     players.forEach((p) => { rp[p.uid] = { ...p, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null, ready: p.isBot ? true : false }; });
     setControlUid('');
     updateDoc(doc(db, 'rooms', roomId), {
-      phase: 'lobby', day: 1, players: rp, votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '', nightActions: {}, nightSkillActions: {},
+      phase: 'lobby', day: 1, players: rp, votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '',
+      nightActions: {}, nightSkillActions: {}, nightReady: {},
       divineResults: {}, mediumResults: [], privateLogs: {}, publicAnnouncements: [], gameLogs: [],
       pendingExecUid: null, pendingBombUid: null, pendingVoteLogs: [], cursedWolfUid: null, lastNightSummary: '', lastExecuted: null, winner: null,
     });
@@ -1498,7 +1503,7 @@ export default function App() {
             )}
             <div className="bg-stone-950/85 border border-stone-800 rounded-2xl p-4 flex items-center justify-between gap-2">
               <span className="text-sm text-stone-400">確認済み：{players.filter((p) => p.ready).length} / {players.length}人</span>
-              {isHost && <button onClick={() => askConfirm('昼の議論に進みますか？', () => updateDoc(doc(db, 'rooms', roomId), { phase: 'day', votes: {}, nightActions: {}, nightSkillActions: {} }))} className="shrink-0 whitespace-nowrap px-4 py-2 rounded-xl bg-amber-600 text-stone-950 font-serif font-bold text-sm flex items-center gap-1">昼の議論へ<ChevronRight className="w-4 h-4" /></button>}
+              {isHost && <button onClick={() => askConfirm('昼の議論に進みますか？', () => updateDoc(doc(db, 'rooms', roomId), { phase: 'day', votes: {}, nightActions: {}, nightSkillActions: {}, nightReady: {} }))} className="shrink-0 whitespace-nowrap px-4 py-2 rounded-xl bg-amber-600 text-stone-950 font-serif font-bold text-sm flex items-center gap-1">昼の議論へ<ChevronRight className="w-4 h-4" /></button>}
             </div>
           </div>
         </div>
@@ -1590,15 +1595,12 @@ export default function App() {
   const hasVoted = Boolean(room.votes?.[activeUid]);
   const hasActedRole = Boolean(room.nightActions?.[activeUid]);
   const hasActedSkill = Boolean(room.nightSkillActions?.[activeUid]);
+  const nightReadyDoneCount = alive.filter((p) => Boolean(room.nightReady?.[p.uid])).length;
+  const hasNightReady = Boolean(room.nightReady?.[activeUid]);
   const myDivines = room.divineResults?.[activeUid] || {};
   const myLogs = room.privateLogs?.[activeUid] || {};
   const hasBots = players.some((p) => p.isBot);
   const bgMode = room.phase === 'day' ? 'day' : (room.phase === 'vote' || room.phase === 'post_exec' || room.phase === 'bomb_revenge') ? 'vote' : 'night';
-
-  const nightRoleActors = alive.filter((p) => ROLES[p.role]?.action);
-  const nightRoleDoneCount = nightRoleActors.filter((p) => Boolean(room.nightActions?.[p.uid])).length;
-  const nightSkillActors = alive.filter((p) => p.skill && canUseSkill(p) && SKILLS[p.skill]?.timing === 'night' && p.skillUses > 0);
-  const nightSkillDoneCount = nightSkillActors.filter((p) => Boolean(room.nightSkillActions?.[p.uid])).length;
 
   return (
     <WolfBackdrop mode={bgMode}>
@@ -1869,15 +1871,9 @@ export default function App() {
                     時間終了！ホストがボタンを押すと夜が明けます
                   </div>
                 )}
-                <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-stone-800">
-                  <div className="p-2 rounded-xl bg-black/60 border border-stone-800 flex items-center justify-between">
-                    <span className="text-stone-400">役職行動</span>
-                    <span className="font-mono font-bold text-indigo-300">{nightRoleDoneCount} / {nightRoleActors.length}人</span>
-                  </div>
-                  <div className="p-2 rounded-xl bg-black/60 border border-stone-800 flex items-center justify-between">
-                    <span className="text-stone-400">秘術発動</span>
-                    <span className="font-mono font-bold text-amber-300">{nightSkillDoneCount} / {nightSkillActors.length}人</span>
-                  </div>
+                <div className="p-2.5 rounded-xl bg-black/60 border border-stone-800 flex items-center justify-between text-xs">
+                  <span className="text-stone-400 font-bold">夜の行動完了</span>
+                  <span className="font-mono font-bold text-emerald-300 text-sm">{nightReadyDoneCount} / {alive.length}人</span>
                 </div>
               </div>
 
@@ -1951,6 +1947,20 @@ export default function App() {
                     </>
                   ) : <div className="text-center py-2 text-xs text-amber-400 font-bold">✓ 秘術使用を予約しました</div>}
                 </div>
+              )}
+
+              {me?.alive && (
+                <button
+                  disabled={hasNightReady}
+                  onClick={() => updateDoc(doc(db, 'rooms', roomId), { [`nightReady.${activeUid}`]: true })}
+                  className={`w-full py-3.5 rounded-xl font-serif font-extrabold tracking-wider border ${
+                    hasNightReady
+                      ? 'bg-emerald-950/50 border-emerald-700/60 text-emerald-300 cursor-default'
+                      : 'bg-emerald-700 hover:bg-emerald-600 border-emerald-400/50 text-white'
+                  }`}
+                >
+                  {hasNightReady ? '✓ 夜の行動を完了しました' : '夜の行動完了（準備OK）'}
+                </button>
               )}
 
               {isHost && (
