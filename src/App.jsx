@@ -302,6 +302,14 @@ export default function App() {
     await updateDoc(doc(db, 'rooms', roomId), { players: kept });
   };
 
+  const removePlayer = async (targetUid) => {
+    if (!isHost || targetUid === user?.uid) return;
+    const nextPlayers = { ...(room.players || {}) };
+    delete nextPlayers[targetUid];
+    if (controlUid === targetUid) setControlUid('');
+    await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers });
+  };
+
   const updateRole = (k, delta) => {
     if (!isHost) return;
     const next = Math.max(k === 'werewolf' ? 1 : 0, (room.roleConfig?.[k] || 0) + delta);
@@ -1245,8 +1253,20 @@ export default function App() {
               )}
               <div className="grid grid-cols-2 gap-2">
                 {players.map((p) => (
-                  <div key={p.uid} className="px-3 py-2 rounded-xl bg-black/60 border border-stone-800 flex items-center justify-between text-sm">
-                    <span className="truncate text-stone-200">{p.name}</span>{p.uid === room.hostId && <Crown className="w-4 h-4 text-amber-400" />}
+                  <div key={p.uid} className="px-3 py-2 rounded-xl bg-black/60 border border-stone-800 flex items-center justify-between gap-1 text-sm">
+                    <span className="truncate text-stone-200">{p.name}</span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {p.uid === room.hostId && <Crown className="w-4 h-4 text-amber-400" />}
+                      {isHost && p.uid !== room.hostId && (
+                        <button
+                          onClick={() => askConfirm(`${p.name} を部屋から退出させますか？`, () => removePlayer(p.uid))}
+                          className="p-1 rounded-lg bg-red-950/60 hover:bg-red-900 border border-red-800/60 text-red-300"
+                          title="退出させる"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
