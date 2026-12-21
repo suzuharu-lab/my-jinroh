@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously, onAuthStateChanged, setPersistence, browserSessionPersistence } from 'firebase/auth';
 import { getFirestore, doc, setDoc, getDoc, onSnapshot, updateDoc, deleteField, serverTimestamp, collection, addDoc, getDocs, query, orderBy, limit } from 'firebase/firestore';
@@ -151,7 +151,6 @@ export default function App() {
   const [skillTarget2, setSkillTarget2] = useState('');
   const [memos, setMemos] = useState({});
   const [sec, setSec] = useState(180);
-  const [running, setRunning] = useState(false);
   const [showSkillSelect, setShowSkillSelect] = useState(false);
   const [controlUid, setControlUid] = useState('');
 
@@ -162,6 +161,13 @@ export default function App() {
   const [showAdmin, setShowAdmin] = useState(false);
   const [historyList, setHistoryList] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+
+  // サーバー時刻とのズレ補正用
+  const [clockOffset, setClockOffset] = useState(0);
+  const clockReqRef = useRef(null);
+  const clockSyncedKeyRef = useRef('');
+  const playersRef = useRef({});
+  playersRef.current = room?.players || {};
 
   const askConfirm = (message, onConfirm) => {
     setConfirmState({ message, onConfirm });
@@ -177,21 +183,59 @@ export default function App() {
   useEffect(() => {
     if (!roomId) { setRoom(null); return; }
     return onSnapshot(doc(db, 'rooms', roomId), (snap) => {
-      if (snap.exists()) { setRoom({ id: snap.id, ...snap.data() }); setErr(''); }
-      else { setErr('部屋が見つかりません'); setRoomId(''); sessionStorage.removeItem('jinroh_room'); }
+      if (snap.exists()) {
+        const data = snap.data();
+        const req = clockReqRef.current;
+        if (req && !snap.metadata.hasPendingWrites) {
+          const pData = data.players?.[req.uid];
+          if (pData?.clockNonce === req.nonce && pData?.clockTs?.toMillis) {
+            const t1 = Date.now();
+            const srvMs = pData.clockTs.toMillis();
+            setClockOffset(srvMs - Math.round((req.t0 + t1) / 2));
+            clockReqRef.current = null;
+          }
+        }
+        setRoom({ id: snap.id, ...data });
+        setErr('');
+      } else {
+        setErr('部屋が見つかりません');
+        setRoomId('');
+        sessionStorage.removeItem('jinroh_room');
+      }
     }, () => setErr('Firestoreのルール設定を確認してください'));
   }, [roomId]);
 
   const isHost = room?.hostId === user?.uid;
+  const isMeInRoom = Boolean(user?.uid && room?.players?.[user.uid]);
+
+  // 部屋入室・リロード時に1回だけサーバー時刻とのズレを測定
+  useEffect(() => {
+    if (!roomId) {
+      clockSyncedKeyRef.current = '';
+      clockReqRef.current = null;
+      return;
+    }
+    if (!user?.uid || !isMeInRoom) return;
+    const key = `${roomId}:${user.uid}`;
+    if (clockSyncedKeyRef.current === key) return;
+    clockSyncedKeyRef.current = key;
+    const nonce = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    clockReqRef.current = { nonce, t0: Date.now(), uid: user.uid };
+    updateDoc(doc(db, 'rooms', roomId), {
+      [`players.${user.uid}.clockTs`]: serverTimestamp(),
+      [`players.${user.uid}.clockNonce`]: nonce,
+    }).catch(() => {});
+  }, [roomId, user?.uid, isMeInRoom]);
 
   // ロビーにいる間の生存通知（lastSeen）＆タブ閉じ時の自動退出＆ホストの自動クリーンアップ
   useEffect(() => {
-    if (!roomId || !user || !room || room.phase !== 'lobby') return;
+    if (!roomId || !user?.uid || !room || room.phase !== 'lobby') return;
+    const hostId = room.hostId;
 
     const ping = () => {
-      if (room.players?.[user.uid]) {
+      if (playersRef.current?.[user.uid]) {
         updateDoc(doc(db, 'rooms', roomId), {
-          [`players.${user.uid}.lastSeen`]: Date.now(),
+          [`players.${user.uid}.lastSeen`]: Date.now() + clockOffset,
         }).catch(() => {});
       }
     };
@@ -199,7 +243,7 @@ export default function App() {
     const pingTimer = setInterval(ping, 10000);
 
     const handleBeforeUnload = () => {
-      if (room.hostId !== user.uid && room.phase === 'lobby') {
+      if (hostId !== user.uid && room.phase === 'lobby') {
         updateDoc(doc(db, 'rooms', roomId), {
           [`players.${user.uid}`]: deleteField(),
         }).catch(() => {});
@@ -210,11 +254,12 @@ export default function App() {
     let cleanupTimer = null;
     if (isHost) {
       cleanupTimer = setInterval(() => {
-        const now = Date.now();
+        if (clockReqRef.current || clockSyncedKeyRef.current !== `${roomId}:${user.uid}`) return;
+        const now = Date.now() + clockOffset;
         const updates = {};
         let hasExpired = false;
-        Object.values(room.players || {}).forEach((p) => {
-          if (!p.isBot && p.uid !== room.hostId && p.lastSeen && now - p.lastSeen > 35000) {
+        Object.values(playersRef.current || {}).forEach((p) => {
+          if (!p.isBot && p.uid !== hostId && typeof p.lastSeen === 'number' && now - p.lastSeen > 35000) {
             updates[`players.${p.uid}`] = deleteField();
             hasExpired = true;
           }
@@ -230,40 +275,56 @@ export default function App() {
       if (cleanupTimer) clearInterval(cleanupTimer);
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [roomId, user?.uid, room?.phase, isHost]);
+  }, [roomId, user?.uid, room?.phase, room?.hostId, isHost, clockOffset]);
 
-  // 昼タイマーの全員同期
+  // 昼タイマーのサーバー時刻同期
+  const dayTimerStartedMs = room?.dayTimerStartedAt?.toMillis?.() || 0;
+
   useEffect(() => {
     if (room?.phase !== 'day') return;
     const calc = () => {
-      if (room.dayTimerRunning && room.dayTimerEndAt) {
-        return Math.max(0, Math.ceil((room.dayTimerEndAt - Date.now()) / 1000));
+      const baseRem = typeof room.dayTimerRemaining === 'number' ? room.dayTimerRemaining : 180;
+      if (!room.dayTimerRunning) return baseRem;
+      const serverNow = Date.now() + clockOffset;
+      if (dayTimerStartedMs) {
+        return Math.max(0, Math.ceil((baseRem * 1000 - Math.max(0, serverNow - dayTimerStartedMs)) / 1000));
       }
-      return typeof room.dayTimerRemaining === 'number' ? room.dayTimerRemaining : 180;
+      if (room.dayTimerEndAt) {
+        return Math.max(0, Math.ceil((room.dayTimerEndAt - serverNow) / 1000));
+      }
+      return baseRem;
     };
     setSec(calc());
     if (!room.dayTimerRunning) return;
     const id = setInterval(() => setSec(calc()), 250);
     return () => clearInterval(id);
-  }, [room?.phase, room?.day, room?.dayTimerRunning, room?.dayTimerEndAt, room?.dayTimerRemaining]);
+  }, [room?.phase, room?.day, room?.dayTimerRunning, dayTimerStartedMs, room?.dayTimerEndAt, room?.dayTimerRemaining, clockOffset]);
 
-  // 夜タイマー（30秒自動カウント）
+  // 夜タイマー（30秒）のサーバー時刻同期
+  const nightTimerStartedMs = room?.nightTimerStartedAt?.toMillis?.() || 0;
+
   useEffect(() => {
-    if (room?.phase !== 'night' || !running) return;
-    const id = setInterval(() => setSec((s) => (s > 0 ? s - 1 : 0)), 1000);
+    if (room?.phase !== 'night') return;
+    const duration = typeof room.nightTimerDuration === 'number' ? room.nightTimerDuration : 30;
+    const calc = () => {
+      const serverNow = Date.now() + clockOffset;
+      if (nightTimerStartedMs) {
+        return Math.max(0, Math.ceil((duration * 1000 - Math.max(0, serverNow - nightTimerStartedMs)) / 1000));
+      }
+      if (room.nightTimerEndAt) {
+        return Math.max(0, Math.ceil((room.nightTimerEndAt - serverNow) / 1000));
+      }
+      return duration;
+    };
+    setSec(calc());
+    const id = setInterval(() => setSec(calc()), 250);
     return () => clearInterval(id);
-  }, [room?.phase, running]);
+  }, [room?.phase, room?.day, nightTimerStartedMs, room?.nightTimerEndAt, room?.nightTimerDuration, clockOffset]);
 
   useEffect(() => {
     setTarget('');
     setSkillTarget('');
     setSkillTarget2('');
-    if (room?.phase === 'night') {
-      setSec(30);
-      setRunning(true);
-    } else if (room?.phase !== 'day') {
-      setRunning(false);
-    }
   }, [room?.phase, room?.day, controlUid]);
 
   const loadHistory = async () => {
@@ -286,32 +347,44 @@ export default function App() {
 
   const toggleDayTimer = async () => {
     if (!isHost) return;
+    const serverNow = Date.now() + clockOffset;
+    const baseRem = typeof room.dayTimerRemaining === 'number' ? room.dayTimerRemaining : 180;
     if (room.dayTimerRunning) {
-      const rem = room.dayTimerEndAt ? Math.max(0, Math.ceil((room.dayTimerEndAt - Date.now()) / 1000)) : sec;
+      const rem = dayTimerStartedMs
+        ? Math.max(0, Math.ceil((baseRem * 1000 - Math.max(0, serverNow - dayTimerStartedMs)) / 1000))
+        : sec;
       await updateDoc(doc(db, 'rooms', roomId), {
         dayTimerRunning: false,
         dayTimerRemaining: rem,
+        dayTimerStartedAt: null,
         dayTimerEndAt: null,
       });
     } else {
-      const rem = typeof room.dayTimerRemaining === 'number' ? room.dayTimerRemaining : 180;
+      if (baseRem <= 0) return;
       await updateDoc(doc(db, 'rooms', roomId), {
         dayTimerRunning: true,
-        dayTimerEndAt: Date.now() + rem * 1000,
+        dayTimerRemaining: baseRem,
+        dayTimerStartedAt: serverTimestamp(),
+        dayTimerEndAt: serverNow + baseRem * 1000,
       });
     }
   };
 
   const addDayTimerSec = async (delta) => {
     if (!isHost) return;
-    const currentRem = room.dayTimerRunning && room.dayTimerEndAt
-      ? Math.max(0, Math.ceil((room.dayTimerEndAt - Date.now()) / 1000))
-      : (typeof room.dayTimerRemaining === 'number' ? room.dayTimerRemaining : 180);
+    const serverNow = Date.now() + clockOffset;
+    const baseRem = typeof room.dayTimerRemaining === 'number' ? room.dayTimerRemaining : 180;
+    const currentRem = room.dayTimerRunning && dayTimerStartedMs
+      ? Math.max(0, Math.ceil((baseRem * 1000 - Math.max(0, serverNow - dayTimerStartedMs)) / 1000))
+      : (room.dayTimerRunning && room.dayTimerEndAt
+        ? Math.max(0, Math.ceil((room.dayTimerEndAt - serverNow) / 1000))
+        : baseRem);
     const nextRem = Math.max(0, currentRem + delta);
     if (room.dayTimerRunning) {
       await updateDoc(doc(db, 'rooms', roomId), {
         dayTimerRemaining: nextRem,
-        dayTimerEndAt: Date.now() + nextRem * 1000,
+        dayTimerStartedAt: serverTimestamp(),
+        dayTimerEndAt: serverNow + nextRem * 1000,
       });
     } else {
       await updateDoc(doc(db, 'rooms', roomId), {
@@ -325,6 +398,7 @@ export default function App() {
     await updateDoc(doc(db, 'rooms', roomId), {
       dayTimerRunning: false,
       dayTimerRemaining: 180,
+      dayTimerStartedAt: null,
       dayTimerEndAt: null,
     });
   };
@@ -338,7 +412,8 @@ export default function App() {
       const code = genCode();
       await setDoc(doc(db, 'rooms', code), {
         hostId: user.uid, phase: 'lobby', day: 1,
-        dayTimerRunning: false, dayTimerRemaining: 180, dayTimerEndAt: null,
+        dayTimerRunning: false, dayTimerRemaining: 180, dayTimerStartedAt: null, dayTimerEndAt: null,
+        nightTimerStartedAt: null, nightTimerDuration: 30, nightTimerEndAt: null,
         roleConfig: { werewolf: 1, seer: 1, knight: 1, medium: 0, madman: 0 },
         allowConsecutiveGuard: false,
         showVoteCounts: true,
@@ -349,7 +424,7 @@ export default function App() {
           [user.uid]: {
             uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0,
             nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null,
-            ready: false, joinedAt: Date.now(), lastSeen: Date.now(),
+            ready: false, joinedAt: Date.now(), lastSeen: Date.now() + clockOffset,
           },
         },
         votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '', nightActions: {}, nightSkillActions: {}, nightReady: {},
@@ -398,9 +473,10 @@ export default function App() {
       if (existingSameName) {
         const oldUid = existingSameName.uid;
         const newUid = user.uid;
+        const { clockTs: _cTs, clockNonce: _cNonce, ...restExisting } = existingSameName;
         const nextPlayers = { ...(d.players || {}) };
         delete nextPlayers[oldUid];
-        nextPlayers[newUid] = { ...existingSameName, uid: newUid, lastSeen: Date.now() };
+        nextPlayers[newUid] = { ...restExisting, uid: newUid, lastSeen: Date.now() + clockOffset };
 
         // 宿敵・社長・前夜護衛などの参照UIDも書き換える
         Object.values(nextPlayers).forEach((p) => {
@@ -486,7 +562,7 @@ export default function App() {
         [`players.${user.uid}`]: {
           uid: user.uid, name: trimmedName, isBot: false, alive: true, role: null, skill: null, skillUses: 0,
           nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null,
-          ready: false, joinedAt: Date.now(), lastSeen: Date.now(),
+          ready: false, joinedAt: Date.now(), lastSeen: Date.now() + clockOffset,
         },
       });
       setRoomId(codeIn); sessionStorage.setItem('jinroh_room', codeIn);
@@ -629,7 +705,7 @@ export default function App() {
         const validSkills = pool.filter((k) => {
           const sk = SKILLS[k];
           if (sk.humanOnly && ROLES[rKey].team !== 'human') return false;
-          if (sk.nonWolfOnly && rKey === 'werewolf') return false;
+          if (sk.nonWolfOnly && ROLES[rKey].team === 'wolf') return false;
           return true;
         });
         if (validSkills.length > 0) {
@@ -689,7 +765,8 @@ export default function App() {
 
     await updateDoc(doc(db, 'rooms', roomId), {
       phase: 'role_check', day: 1,
-      dayTimerRunning: false, dayTimerRemaining: 180, dayTimerEndAt: null,
+      dayTimerRunning: false, dayTimerRemaining: 180, dayTimerStartedAt: null, dayTimerEndAt: null,
+      nightTimerStartedAt: null, nightTimerDuration: 30, nightTimerEndAt: null,
       players: nextPlayers, votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '',
       nightActions: {}, nightSkillActions: {}, nightReady: {},
       divineResults: initDivine, mediumResults: [], privateLogs: {}, publicAnnouncements: [],
@@ -779,16 +856,23 @@ export default function App() {
       await updateDoc(doc(db, 'rooms', roomId), {
         players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs,
         publicAnnouncements: [note], pendingBombUid: skillTarget, pendingBombNext: 'night',
-        dayTimerRunning: false, dayTimerEndAt: null, phase: 'bomb_revenge',
+        dayTimerRunning: false, dayTimerStartedAt: null, dayTimerEndAt: null, phase: 'bomb_revenge',
       });
       return;
     }
 
     const win = checkWin(nextPlayers);
     if (win) await saveGameHistory(win, nextPlayers, room.day, roomId);
+    const serverNow = Date.now() + clockOffset;
     await updateDoc(doc(db, 'rooms', roomId), win
-      ? { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs, publicAnnouncements: [note], winner: win, dayTimerRunning: false, dayTimerEndAt: null, phase: 'result' }
-      : { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs, publicAnnouncements: [note], nightActions: {}, nightSkillActions: {}, nightReady: {}, cursedWolfUid: null, dayTimerRunning: false, dayTimerEndAt: null, phase: 'night' }
+      ? { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs, publicAnnouncements: [note], winner: win, dayTimerRunning: false, dayTimerStartedAt: null, dayTimerEndAt: null, phase: 'result' }
+      : {
+          players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs, publicAnnouncements: [note],
+          nightActions: {}, nightSkillActions: {}, nightReady: {}, cursedWolfUid: null,
+          dayTimerRunning: false, dayTimerStartedAt: null, dayTimerEndAt: null,
+          nightTimerStartedAt: serverTimestamp(), nightTimerDuration: 30, nightTimerEndAt: serverNow + 30000,
+          phase: 'night',
+        }
     );
   };
 
@@ -913,9 +997,16 @@ export default function App() {
 
     const win = checkWin(nextPlayers);
     if (win) await saveGameHistory(win, nextPlayers, room.day, roomId);
+    const serverNow = Date.now() + clockOffset;
     await updateDoc(doc(db, 'rooms', roomId), win
       ? { players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], pendingVoteSummary: null, pendingMayorTieBreak: '', winner: win, cursedWolfUid: null, phase: 'result' }
-      : { players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs, publicAnnouncements: notes, pendingVoteLogs: [], pendingVoteSummary: null, pendingMayorTieBreak: '', nightActions: {}, nightSkillActions: {}, nightReady: {}, cursedWolfUid: null, phase: 'night' }
+      : {
+          players: nextPlayers, privateLogs: nextPrivateLogs, lastExecuted: lastExecName, mediumResults: med, gameLogs: nextLogs,
+          publicAnnouncements: notes, pendingVoteLogs: [], pendingVoteSummary: null, pendingMayorTieBreak: '',
+          nightActions: {}, nightSkillActions: {}, nightReady: {}, cursedWolfUid: null,
+          nightTimerStartedAt: serverTimestamp(), nightTimerDuration: 30, nightTimerEndAt: serverNow + 30000,
+          phase: 'night',
+        }
     );
   };
 
@@ -963,17 +1054,24 @@ export default function App() {
 
     if (win) {
       await saveGameHistory(win, nextPlayers, room.day, roomId);
-      await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null, winner: win, phase: 'result' });
+      await updateDoc(doc(db, 'rooms', roomId), {
+        players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null,
+        nightTimerStartedAt: null, nightTimerEndAt: null, winner: win, phase: 'result',
+      });
     } else if (nextPhase === 'day') {
       await updateDoc(doc(db, 'rooms', roomId), {
         players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null,
-        day: (room.day || 1) + 1, dayTimerRunning: false, dayTimerRemaining: 180, dayTimerEndAt: null,
+        day: (room.day || 1) + 1, dayTimerRunning: false, dayTimerRemaining: 180, dayTimerStartedAt: null, dayTimerEndAt: null,
+        nightTimerStartedAt: null, nightTimerEndAt: null,
         votes: {}, nightActions: {}, nightSkillActions: {}, nightReady: {}, phase: 'day',
       });
     } else {
+      const serverNow = Date.now() + clockOffset;
       await updateDoc(doc(db, 'rooms', roomId), {
         players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null,
-        nightActions: {}, nightSkillActions: {}, nightReady: {}, phase: 'night',
+        nightActions: {}, nightSkillActions: {}, nightReady: {},
+        nightTimerStartedAt: serverTimestamp(), nightTimerDuration: 30, nightTimerEndAt: serverNow + 30000,
+        phase: 'night',
       });
     }
   };
@@ -1254,7 +1352,8 @@ export default function App() {
       await updateDoc(doc(db, 'rooms', roomId), {
         players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, gameLogs: nextLogs,
         lastNightSummary: summary, publicAnnouncements: announcements, cursedWolfUid: nextCursedWolf,
-        pendingBombUid: bombVictimUid, pendingBombNext: 'day', phase: 'bomb_revenge',
+        pendingBombUid: bombVictimUid, pendingBombNext: 'day',
+        nightTimerStartedAt: null, nightTimerEndAt: null, phase: 'bomb_revenge',
       });
       return;
     }
@@ -1262,11 +1361,16 @@ export default function App() {
     const win = checkWin(nextPlayers);
     if (win) await saveGameHistory(win, nextPlayers, room.day, roomId);
     await updateDoc(doc(db, 'rooms', roomId), win
-      ? { players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, gameLogs: nextLogs, lastNightSummary: summary, publicAnnouncements: announcements, winner: win, phase: 'result' }
+      ? {
+          players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, gameLogs: nextLogs,
+          lastNightSummary: summary, publicAnnouncements: announcements,
+          nightTimerStartedAt: null, nightTimerEndAt: null, winner: win, phase: 'result',
+        }
       : {
           players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, gameLogs: nextLogs,
           lastNightSummary: summary, publicAnnouncements: announcements, cursedWolfUid: nextCursedWolf,
-          day: (room.day || 1) + 1, dayTimerRunning: false, dayTimerRemaining: 180, dayTimerEndAt: null,
+          day: (room.day || 1) + 1, dayTimerRunning: false, dayTimerRemaining: 180, dayTimerStartedAt: null, dayTimerEndAt: null,
+          nightTimerStartedAt: null, nightTimerEndAt: null,
           votes: {}, nightActions: {}, nightSkillActions: {}, nightReady: {}, phase: 'day',
         }
     );
@@ -1274,10 +1378,17 @@ export default function App() {
 
   const backLobby = () => {
     const rp = {};
-    players.forEach((p) => { rp[p.uid] = { ...p, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null, ready: p.isBot ? true : false, lastSeen: Date.now() }; });
+    players.forEach((p) => {
+      rp[p.uid] = {
+        ...p, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false,
+        bossUid: null, toughPending: false, lastGuardedUid: null, ready: p.isBot ? true : false, lastSeen: Date.now() + clockOffset,
+      };
+    });
     setControlUid('');
     updateDoc(doc(db, 'rooms', roomId), {
-      phase: 'lobby', day: 1, dayTimerRunning: false, dayTimerRemaining: 180, dayTimerEndAt: null,
+      phase: 'lobby', day: 1,
+      dayTimerRunning: false, dayTimerRemaining: 180, dayTimerStartedAt: null, dayTimerEndAt: null,
+      nightTimerStartedAt: null, nightTimerDuration: 30, nightTimerEndAt: null,
       players: rp, votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '',
       nightActions: {}, nightSkillActions: {}, nightReady: {},
       divineResults: {}, mediumResults: [], privateLogs: {}, publicAnnouncements: [], gameLogs: [],
@@ -1805,7 +1916,7 @@ export default function App() {
             )}
             <div className="bg-stone-950/85 border border-stone-800 rounded-2xl p-4 flex items-center justify-between gap-2">
               <span className="text-sm text-stone-400">確認済み：{players.filter((p) => p.ready).length} / {players.length}人</span>
-              {isHost && <button onClick={() => askConfirm('昼の議論に進みますか？', () => updateDoc(doc(db, 'rooms', roomId), { phase: 'day', dayTimerRunning: false, dayTimerRemaining: 180, dayTimerEndAt: null, votes: {}, nightActions: {}, nightSkillActions: {}, nightReady: {} }))} className="shrink-0 whitespace-nowrap px-4 py-2 rounded-xl bg-amber-600 text-stone-950 font-serif font-bold text-sm flex items-center gap-1">昼の議論へ<ChevronRight className="w-4 h-4" /></button>}
+              {isHost && <button onClick={() => askConfirm('昼の議論に進みますか？', () => updateDoc(doc(db, 'rooms', roomId), { phase: 'day', dayTimerRunning: false, dayTimerRemaining: 180, dayTimerStartedAt: null, dayTimerEndAt: null, votes: {}, nightActions: {}, nightSkillActions: {}, nightReady: {} }))} className="shrink-0 whitespace-nowrap px-4 py-2 rounded-xl bg-amber-600 text-stone-950 font-serif font-bold text-sm flex items-center gap-1">昼の議論へ<ChevronRight className="w-4 h-4" /></button>}
             </div>
           </div>
         </div>
@@ -2019,7 +2130,7 @@ export default function App() {
           {room.phase === 'day' && (
             <div className="bg-stone-950/85 border border-stone-800 rounded-2xl p-4 space-y-3 shadow-xl">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-stone-400 font-serif">議論タイマー（全員同期）</span>
+                <span className="text-xs text-stone-400 font-serif">議論タイマー</span>
                 <div className="flex items-center gap-1.5">
                   <span className={`font-mono text-2xl font-bold ${sec === 0 ? 'text-red-400 animate-pulse' : 'text-amber-300'}`}>
                     {Math.floor(sec / 60)}:{(sec % 60).toString().padStart(2, '0')}
@@ -2080,7 +2191,7 @@ export default function App() {
                 )}
               </div>
 
-              {isHost && <button onClick={() => askConfirm('処刑の投票へ進みますか？', () => updateDoc(doc(db, 'rooms', roomId), { phase: 'vote', dayTimerRunning: false, dayTimerEndAt: null, votes: {} }))} className="w-full py-3.5 rounded-xl bg-red-900 hover:bg-red-800 border border-red-600/50 font-serif font-bold tracking-wider text-stone-100">処刑の投票へ進む</button>}
+              {isHost && <button onClick={() => askConfirm('処刑の投票へ進みますか？', () => updateDoc(doc(db, 'rooms', roomId), { phase: 'vote', dayTimerRunning: false, dayTimerStartedAt: null, dayTimerEndAt: null, votes: {} }))} className="w-full py-3.5 rounded-xl bg-red-900 hover:bg-red-800 border border-red-600/50 font-serif font-bold tracking-wider text-stone-100">処刑の投票へ進む</button>}
             </div>
           )}
 
