@@ -172,6 +172,44 @@ const WolfBackdrop = ({ children, mode = 'night' }) => {
   );
 };
 
+// ▼ 忍者AdMax（スマホ用 / PC用 自動切替）
+const NINJA_AD_SP_URL = 'https://adm.shinobi.jp/s/fb9422200105da16fb6a9a326183cbc1';
+const NINJA_AD_PC_URL = 'https://adm.shinobi.jp/s/86ac2f6dd12b723f522a77ebf5373a7c';
+
+const NinjaAd = () => {
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const isMobile = window.matchMedia('(max-width: 767px)').matches;
+    const scriptSrc = isMobile ? NINJA_AD_SP_URL : NINJA_AD_PC_URL;
+
+    el.innerHTML = '';
+    const s = document.createElement('script');
+    s.src = scriptSrc;
+    s.async = true;
+    el.appendChild(s);
+
+    return () => {
+      el.innerHTML = '';
+    };
+  }, []);
+
+  return (
+    <div className="w-full pt-4">
+      <div className="text-[10px] tracking-widest text-stone-500 text-center mb-1">
+        スポンサーリンク
+      </div>
+      <div
+        ref={containerRef}
+        className="min-h-[60px] flex items-center justify-center overflow-hidden rounded-xl bg-black/30"
+      />
+    </div>
+  );
+};
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [name, setName] = useState(() => localStorage.getItem('jinroh_name') || '');
@@ -984,6 +1022,7 @@ export default function App() {
                 <button onClick={joinRoom} disabled={loading || !user} className="shrink-0 whitespace-nowrap px-5 py-3 rounded-xl bg-amber-700 hover:bg-amber-600 border border-amber-400/40 font-serif font-bold text-stone-950">参加</button>
               </div>
             </div>
+            <NinjaAd />
           </div>
         </div>
       </WolfBackdrop>
@@ -1111,6 +1150,7 @@ export default function App() {
             ) : (
               <div className="text-center p-4 rounded-2xl bg-stone-950/80 border border-stone-800 text-sm text-stone-400">ホストの開始を待っています…</div>
             )}
+            <NinjaAd />
           </div>
         </div>
       </WolfBackdrop>
@@ -1271,6 +1311,7 @@ export default function App() {
             )}
 
             {isHost && <button onClick={() => askConfirm('ロビーに戻りますか？', backLobby)} className="w-full py-4 rounded-2xl bg-gradient-to-r from-red-900 to-amber-900 border border-amber-500/40 font-serif font-bold text-amber-100 flex items-center justify-center gap-2"><RotateCcw className="w-5 h-5" />ロビーに戻る</button>}
+            <NinjaAd />
           </div>
         </div>
       </WolfBackdrop>
