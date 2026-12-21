@@ -18,6 +18,9 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
+// public フォルダ内の「人狼main.ogp.jpg」のURLパス
+const HERO_IMAGE = '/%E4%BA%BA%E7%8B%BCmain.ogp.jpg';
+
 const ROLES = {
   villager: { id: 'villager', name: '市民', team: 'human', color: 'text-emerald-300', bg: 'bg-emerald-950/50', border: 'border-emerald-700/50', icon: Users, desc: '能力はありません。昼の議論と投票で人狼を見つけ出し処刑します。', action: null },
   werewolf: { id: 'werewolf', name: '人狼', team: 'wolf', color: 'text-red-400', bg: 'bg-red-950/60', border: 'border-red-700/60', icon: Skull, desc: '夜に陣営全体で1人を襲撃します。人間陣営の生存数以下まで減らせば勝利です。', action: 'attack' },
@@ -990,40 +993,145 @@ export default function App() {
     </div>
   );
 
-  // --- 1. トップ画面 ---
+  // --- 1. トップ画面（画像ヒーロー＋ダークゴールド操作パネル） ---
   if (!roomId || !room) {
     return (
-      <WolfBackdrop mode="top">
-        <div className="min-h-screen flex items-center justify-center p-4">
-          <div className="w-full max-w-md space-y-6">
-            <div className="text-center space-y-3">
-              <div className="inline-flex w-20 h-20 items-center justify-center rounded-full bg-gradient-to-b from-red-900/60 to-black border-2 border-amber-500/50 shadow-[0_0_30px_rgba(220,38,38,0.35)]">
-                <Moon className="w-10 h-10 text-amber-300" />
+      <div className="min-h-screen bg-[#0b0708] text-stone-100 relative overflow-x-hidden">
+        {/* ぼかし背景（赤い満月の空気感を画面全体に広げる） */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed -inset-6 bg-cover bg-center z-0"
+          style={{
+            backgroundImage: `url("${HERO_IMAGE}")`,
+            filter: 'blur(22px) brightness(0.32) saturate(1.1)',
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0"
+          style={{
+            background: 'radial-gradient(circle at 50% 15%, rgba(150, 28, 28, 0.22), rgba(7, 5, 6, 0.92) 70%)',
+          }}
+        />
+
+        <main className="relative z-10 w-full max-w-xl mx-auto pb-12 sm:pt-5 sm:px-4">
+          {/* SEO用の見出し（見た目は画像のタイトルをそのまま活かす） */}
+          <h1 className="sr-only">カオス人狼｜アプリ不要・全18種スキルのブラウザ人狼ゲーム</h1>
+
+          {/* 上部：文字やカードが切れないメイン画像エリア */}
+          <div className="relative w-full bg-[#0b0708] sm:rounded-t-2xl sm:overflow-hidden sm:border sm:border-amber-500/35 sm:border-b-0 shadow-2xl">
+            <img
+              src={HERO_IMAGE}
+              alt="カオス人狼｜アプリ不要・全18種スキルのブラウザ人狼ゲーム（3〜25人／完全無料）"
+              className="w-full h-auto block"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-b from-transparent to-[#0b0708]/95"
+            />
+          </div>
+
+          {/* 下部：操作パネル */}
+          <section
+            aria-label="ゲームを始める"
+            className="relative -mt-3 mx-3 sm:mx-0 sm:-mt-2 px-5 py-6 bg-[#140c0e]/90 backdrop-blur-md border border-amber-500/45 rounded-2xl sm:rounded-t-none sm:rounded-b-2xl space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.75)]"
+          >
+            {err && (
+              <div role="alert" className="p-3 rounded-xl bg-red-950/85 border border-red-700/60 text-red-200 text-sm flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{err}</span>
               </div>
-              <div className="space-y-1">
-                <p className="text-[11px] tracking-[0.35em] text-amber-500/80 font-semibold uppercase">Chaos Werewolf · Skill Edition</p>
-                <h1 className="text-4xl font-black tracking-wider font-serif bg-gradient-to-b from-amber-200 via-amber-400 to-red-500 bg-clip-text text-transparent drop-shadow">カオス人狼</h1>
-                <p className="text-xs text-stone-400">全18種のスキルカード × 疑心暗鬼の心理戦</p>
-              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label htmlFor="chaos-player-name" className="block text-xs font-bold text-amber-300/90 tracking-wider">
+                プレイヤー名
+              </label>
+              <input
+                id="chaos-player-name"
+                type="text"
+                maxLength={20}
+                placeholder="ニックネームを入力"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoComplete="nickname"
+                className="w-full px-4 py-3 text-base rounded-xl bg-black/75 border border-amber-500/35 focus:border-amber-400 outline-none text-stone-100 placeholder-stone-500"
+              />
             </div>
-            {err && <div className="p-3 rounded-xl bg-red-950/80 border border-red-700/60 text-red-200 text-sm flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{err}</div>}
-            <div className="bg-stone-950/85 backdrop-blur border border-amber-900/50 rounded-2xl p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.7)]">
-              <input type="text" maxLength={20} placeholder="ニックネームを入力" value={name} onChange={(e) => setName(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-black/70 border border-stone-700 focus:border-amber-500 outline-none text-stone-100 placeholder-stone-500" />
-              <button onClick={createRoom} disabled={loading || !user} className="w-full py-3.5 rounded-xl bg-gradient-to-r from-red-900 via-red-800 to-red-900 hover:from-red-800 hover:to-red-800 border border-amber-500/40 font-serif font-bold tracking-wider text-amber-100 shadow-lg flex items-center justify-center gap-2">
-                <Sparkles className="w-5 h-5 text-amber-300" />部屋を作る（ホスト）
+
+            <button
+              type="button"
+              onClick={createRoom}
+              disabled={loading || !user}
+              className="w-full py-3.5 rounded-xl bg-gradient-to-r from-red-900 via-red-700 to-red-900 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed border border-amber-400/60 font-serif font-extrabold tracking-wider text-amber-100 shadow-[0_6px_18px_rgba(156,31,36,0.45)] flex items-center justify-center gap-2"
+            >
+              <Sparkles className="w-5 h-5 text-amber-300" />
+              {loading ? '準備中...' : '部屋を作る（ホスト）'}
+            </button>
+
+            <div className="flex items-center gap-2 py-0.5">
+              <div className="h-px flex-1 bg-amber-500/25" />
+              <span className="text-[11px] text-amber-200/60">または部屋番号で参加</span>
+              <div className="h-px flex-1 bg-amber-500/25" />
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!loading && user) joinRoom();
+              }}
+              className="flex gap-2 w-full"
+            >
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                placeholder="0000"
+                value={codeIn}
+                onChange={(e) => setCodeIn(e.target.value.replace(/\D/g, ''))}
+                aria-label="4桁の部屋番号"
+                className="flex-1 min-w-0 px-3 py-3 rounded-xl bg-black/75 border border-amber-500/35 focus:border-amber-400 outline-none text-center font-mono text-xl tracking-[0.25em] text-amber-300 placeholder-stone-600"
+              />
+              <button
+                type="submit"
+                disabled={loading || !user}
+                className="shrink-0 whitespace-nowrap px-6 py-3 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 disabled:cursor-not-allowed border border-amber-300/60 font-serif font-extrabold text-stone-950"
+              >
+                参加
               </button>
-              <div className="flex items-center gap-2 py-1">
-                <div className="h-px flex-1 bg-stone-800" /><span className="text-[11px] text-stone-500">または部屋番号で参加</span><div className="h-px flex-1 bg-stone-800" />
-              </div>
-              <div className="flex gap-2 w-full">
-                <input type="text" inputMode="numeric" maxLength={4} placeholder="0000" value={codeIn} onChange={(e) => setCodeIn(e.target.value.replace(/\D/g, ''))} className="flex-1 min-w-0 px-3 py-3 rounded-xl bg-black/70 border border-stone-700 focus:border-amber-500 outline-none text-center font-mono text-xl tracking-[0.25em] text-amber-300" />
-                <button onClick={joinRoom} disabled={loading || !user} className="shrink-0 whitespace-nowrap px-5 py-3 rounded-xl bg-amber-700 hover:bg-amber-600 border border-amber-400/40 font-serif font-bold text-stone-950">参加</button>
-              </div>
+            </form>
+          </section>
+
+          {/* 遊び方＆注目スキル紹介（検索対策＋初見ユーザー向け案内） */}
+          <section
+            aria-label="カオス人狼の特徴"
+            className="mt-4 mx-3 sm:mx-0 p-4 bg-[#100a0c]/80 border border-amber-500/25 rounded-2xl space-y-3"
+          >
+            <h2 className="text-sm font-serif font-bold text-amber-300 text-center">
+              アプリ不要・3ステップで開始
+            </h2>
+            <ol className="list-decimal list-inside space-y-1 text-xs text-stone-200/90 leading-relaxed">
+              <li>全員このURLを開くだけ（登録不要）</li>
+              <li>ホストが部屋を作って4桁番号を共有</li>
+              <li>名前と番号を入れて即スタート（3〜25人）</li>
+            </ol>
+            <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+              {['別班', '独裁者', '弁護士', '爆弾魔', '社長', 'ほか全18種'].map((label) => (
+                <span
+                  key={label}
+                  className="px-2.5 py-1 rounded-full text-[11px] font-bold text-amber-200 bg-red-950/60 border border-amber-500/35"
+                >
+                  {label}
+                </span>
+              ))}
             </div>
+          </section>
+
+          <div className="mx-3 sm:mx-0">
             <NinjaAd />
           </div>
-        </div>
-      </WolfBackdrop>
+        </main>
+      </div>
     );
   }
 
