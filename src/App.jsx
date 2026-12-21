@@ -172,9 +172,9 @@ const WolfBackdrop = ({ children, mode = 'night' }) => {
   );
 };
 
-// ▼ 忍者AdMax（スマホ用 / PC用 自動切替）
-const NINJA_AD_SP_URL = 'https://adm.shinobi.jp/s/fb9422200105da16fb6a9a326183cbc1';
-const NINJA_AD_PC_URL = 'https://adm.shinobi.jp/s/86ac2f6dd12b723f522a77ebf5373a7c';
+// ▼ 忍者AdMax（PC/SP広告切替タグ・auto.js 版）
+const NINJA_AD_AUTO_SRC = 'https://adm.shinobi.jp/st/auto.js';
+const NINJA_AD_ID = 'c4c56473820d8f2cc42c2e405c75d249';
 
 const NinjaAd = () => {
   const containerRef = useRef(null);
@@ -183,13 +183,11 @@ const NinjaAd = () => {
     const el = containerRef.current;
     if (!el) return;
 
-    const isMobile = window.matchMedia('(max-width: 767px)').matches;
-    const scriptSrc = isMobile ? NINJA_AD_SP_URL : NINJA_AD_PC_URL;
-
     el.innerHTML = '';
     const s = document.createElement('script');
-    s.src = scriptSrc;
+    s.src = NINJA_AD_AUTO_SRC;
     s.async = true;
+    s.setAttribute('data-admax-id', NINJA_AD_ID);
     el.appendChild(s);
 
     return () => {
@@ -204,7 +202,7 @@ const NinjaAd = () => {
       </div>
       <div
         ref={containerRef}
-        className="min-h-[60px] flex items-center justify-center overflow-hidden rounded-xl bg-black/30"
+        className="w-full flex flex-col items-center overflow-hidden rounded-xl min-h-[60px]"
       />
     </div>
   );
