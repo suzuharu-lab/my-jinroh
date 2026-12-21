@@ -19,7 +19,7 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 
 // public フォルダ内の「人狼main.ogp.jpg」のURLパス
-const HERO_IMAGE = '/%E4%BA%BA%E7%8B%BCmain.ogp.jpg';
+const HERO_IMAGE = '/ogp.jpg';
 
 const ROLES = {
   villager: { id: 'villager', name: '市民', team: 'human', color: 'text-emerald-300', bg: 'bg-emerald-950/50', border: 'border-emerald-700/50', icon: Users, desc: '能力はありません。昼の議論と投票で人狼を見つけ出し処刑します。', action: null },
