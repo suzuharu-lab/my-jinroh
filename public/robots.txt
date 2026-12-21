@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://chaosjinroh.vercel.app/sitemap.xml
