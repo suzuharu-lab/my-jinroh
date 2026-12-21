@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously, onAuthStateChanged, setPersistence, browserSessionPersistence } from 'firebase/auth';
-import { getFirestore, doc, setDoc, getDoc, onSnapshot, updateDoc, serverTimestamp, collection, addDoc, getDocs, query, orderBy, limit } from 'firebase/firestore';
+import { getFirestore, doc, setDoc, getDoc, onSnapshot, updateDoc, deleteField, serverTimestamp, collection, addDoc, getDocs, query, orderBy, limit } from 'firebase/firestore';
 import { Users, Moon, Sun, Shield, Eye, Skull, Award, Copy, Check, Play, RotateCcw, Crown, BookOpen, UserCheck, AlertCircle, Sparkles, LogOut, ChevronRight, Zap, Scale, Bomb, Crosshair, Ghost, Lock, Newspaper, Search, HeartPulse, Gavel, Repeat, Hand, Target, Bot, UserPlus, Trash2, ScrollText, Briefcase, BarChart3, ArrowLeft } from 'lucide-react';
 
 const firebaseConfig = {
@@ -46,7 +46,7 @@ const SKILLS = {
   invisible: { id: 'invisible', name: '透明人間', stars: 2, humanOnly: false, uses: 1, timing: 'night', targetMode: 'self', icon: Eye, desc: '【1回/夜】気配を消し、その晩の襲撃・占い・暗殺・封印などあらゆる対象から外れる。' },
   bomber: { id: 'bomber', name: '爆弾魔', stars: 2, humanOnly: false, uses: 1, timing: 'death_revenge', targetMode: 'single', icon: Bomb, desc: '【死亡時】処刑または襲撃で死亡した際、指定した1人を道連れにする。' },
   jailer: { id: 'jailer', name: '看守', stars: 2, humanOnly: false, uses: 2, timing: 'night', targetMode: 'single', icon: Lock, desc: '【2回/夜】1人を指定し、その晩の役職能力およびスキル発動を完全に封じる。' },
-  avenger: { id: 'avenger', name: '復讐者', stars: 2, humanOnly: false, uses: 0, timing: 'passive', targetMode: 'none', icon: Target, desc: '【常時】開始時にランダムで「宿敵」が決定。宿敵が自分より先に死亡していなければ、陣営が勝っても敗北（負け）になる。' },
+  avenger: { id: 'avenger', name: '復讐者', stars: 2, humanOnly: false, uses: 0, timing: 'passive', targetMode: 'none', icon: Target, desc: '【常時】開始時にランダムで「宿敵」が決定。自分が死亡する前に宿敵が死亡していなければ、陣営が勝っても敗北（負け）になる。' },
 
   // ★
   detective: { id: 'detective', name: '探偵', stars: 1, humanOnly: false, uses: 99, timing: 'night', targetMode: 'single', icon: Search, desc: '【毎晩】1人を指定し、その晩に何らかの行動を起こしたか（YES/NO）を知る。' },
@@ -182,23 +182,86 @@ export default function App() {
     }, () => setErr('Firestoreのルール設定を確認してください'));
   }, [roomId]);
 
+  const isHost = room?.hostId === user?.uid;
+
+  // ロビーにいる間の生存通知（lastSeen）＆タブ閉じ時の自動退出＆ホストの自動クリーンアップ
   useEffect(() => {
-    if (!running) return;
+    if (!roomId || !user || !room || room.phase !== 'lobby') return;
+
+    const ping = () => {
+      if (room.players?.[user.uid]) {
+        updateDoc(doc(db, 'rooms', roomId), {
+          [`players.${user.uid}.lastSeen`]: Date.now(),
+        }).catch(() => {});
+      }
+    };
+    ping();
+    const pingTimer = setInterval(ping, 10000);
+
+    const handleBeforeUnload = () => {
+      if (room.hostId !== user.uid && room.phase === 'lobby') {
+        updateDoc(doc(db, 'rooms', roomId), {
+          [`players.${user.uid}`]: deleteField(),
+        }).catch(() => {});
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    let cleanupTimer = null;
+    if (isHost) {
+      cleanupTimer = setInterval(() => {
+        const now = Date.now();
+        const updates = {};
+        let hasExpired = false;
+        Object.values(room.players || {}).forEach((p) => {
+          if (!p.isBot && p.uid !== room.hostId && p.lastSeen && now - p.lastSeen > 35000) {
+            updates[`players.${p.uid}`] = deleteField();
+            hasExpired = true;
+          }
+        });
+        if (hasExpired) {
+          updateDoc(doc(db, 'rooms', roomId), updates).catch(() => {});
+        }
+      }, 10000);
+    }
+
+    return () => {
+      clearInterval(pingTimer);
+      if (cleanupTimer) clearInterval(cleanupTimer);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [roomId, user?.uid, room?.phase, isHost]);
+
+  // 昼タイマーの全員同期
+  useEffect(() => {
+    if (room?.phase !== 'day') return;
+    const calc = () => {
+      if (room.dayTimerRunning && room.dayTimerEndAt) {
+        return Math.max(0, Math.ceil((room.dayTimerEndAt - Date.now()) / 1000));
+      }
+      return typeof room.dayTimerRemaining === 'number' ? room.dayTimerRemaining : 180;
+    };
+    setSec(calc());
+    if (!room.dayTimerRunning) return;
+    const id = setInterval(() => setSec(calc()), 250);
+    return () => clearInterval(id);
+  }, [room?.phase, room?.day, room?.dayTimerRunning, room?.dayTimerEndAt, room?.dayTimerRemaining]);
+
+  // 夜タイマー（30秒自動カウント）
+  useEffect(() => {
+    if (room?.phase !== 'night' || !running) return;
     const id = setInterval(() => setSec((s) => (s > 0 ? s - 1 : 0)), 1000);
     return () => clearInterval(id);
-  }, [running]);
+  }, [room?.phase, running]);
 
   useEffect(() => {
     setTarget('');
     setSkillTarget('');
     setSkillTarget2('');
-    if (room?.phase === 'day') {
-      setSec(180);
-      setRunning(false);
-    } else if (room?.phase === 'night') {
+    if (room?.phase === 'night') {
       setSec(30);
       setRunning(true);
-    } else {
+    } else if (room?.phase !== 'day') {
       setRunning(false);
     }
   }, [room?.phase, room?.day, controlUid]);
@@ -215,12 +278,56 @@ export default function App() {
     setHistoryLoading(false);
   };
 
-  const isHost = room?.hostId === user?.uid;
   const activeUid = (isHost && controlUid && room?.players?.[controlUid]) ? controlUid : user?.uid;
   const me = room?.players?.[activeUid] || null;
   const players = useMemo(() => Object.values(room?.players || {}).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)), [room]);
   const alive = useMemo(() => players.filter((p) => p.alive), [players]);
   const dead = useMemo(() => players.filter((p) => !p.alive), [players]);
+
+  const toggleDayTimer = async () => {
+    if (!isHost) return;
+    if (room.dayTimerRunning) {
+      const rem = room.dayTimerEndAt ? Math.max(0, Math.ceil((room.dayTimerEndAt - Date.now()) / 1000)) : sec;
+      await updateDoc(doc(db, 'rooms', roomId), {
+        dayTimerRunning: false,
+        dayTimerRemaining: rem,
+        dayTimerEndAt: null,
+      });
+    } else {
+      const rem = typeof room.dayTimerRemaining === 'number' ? room.dayTimerRemaining : 180;
+      await updateDoc(doc(db, 'rooms', roomId), {
+        dayTimerRunning: true,
+        dayTimerEndAt: Date.now() + rem * 1000,
+      });
+    }
+  };
+
+  const addDayTimerSec = async (delta) => {
+    if (!isHost) return;
+    const currentRem = room.dayTimerRunning && room.dayTimerEndAt
+      ? Math.max(0, Math.ceil((room.dayTimerEndAt - Date.now()) / 1000))
+      : (typeof room.dayTimerRemaining === 'number' ? room.dayTimerRemaining : 180);
+    const nextRem = Math.max(0, currentRem + delta);
+    if (room.dayTimerRunning) {
+      await updateDoc(doc(db, 'rooms', roomId), {
+        dayTimerRemaining: nextRem,
+        dayTimerEndAt: Date.now() + nextRem * 1000,
+      });
+    } else {
+      await updateDoc(doc(db, 'rooms', roomId), {
+        dayTimerRemaining: nextRem,
+      });
+    }
+  };
+
+  const resetDayTimer = async () => {
+    if (!isHost) return;
+    await updateDoc(doc(db, 'rooms', roomId), {
+      dayTimerRunning: false,
+      dayTimerRemaining: 180,
+      dayTimerEndAt: null,
+    });
+  };
 
   const createRoom = async () => {
     if (!name.trim()) return setErr('ニックネームを入力してください');
@@ -231,13 +338,20 @@ export default function App() {
       const code = genCode();
       await setDoc(doc(db, 'rooms', code), {
         hostId: user.uid, phase: 'lobby', day: 1,
+        dayTimerRunning: false, dayTimerRemaining: 180, dayTimerEndAt: null,
         roleConfig: { werewolf: 1, seer: 1, knight: 1, medium: 0, madman: 0 },
         allowConsecutiveGuard: false,
         showVoteCounts: true,
         firstDaySeerMode: 'white',
         skillsEnabled: true,
         enabledSkills: ALL_SKILL_KEYS,
-        players: { [user.uid]: { uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null, ready: false, joinedAt: Date.now() } },
+        players: {
+          [user.uid]: {
+            uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0,
+            nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null,
+            ready: false, joinedAt: Date.now(), lastSeen: Date.now(),
+          },
+        },
         votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '', nightActions: {}, nightSkillActions: {}, nightReady: {},
         divineResults: {}, mediumResults: [],
         privateLogs: {}, publicAnnouncements: [], gameLogs: [],
@@ -257,23 +371,137 @@ export default function App() {
       return;
     }
 
-    if (!name.trim()) return setErr('ニックネームを入力してください');
+    const trimmedName = name.trim();
+    if (!trimmedName) return setErr('ニックネームを入力してください');
     if (codeIn.length !== 4) return setErr('4桁の部屋番号を入力してください');
     if (!user) return;
     setLoading(true); setErr('');
-    localStorage.setItem('jinroh_name', name.trim());
+    localStorage.setItem('jinroh_name', trimmedName);
     try {
       const ref = doc(db, 'rooms', codeIn);
       const snap = await getDoc(ref);
       if (!snap.exists()) { setErr('その部屋番号は存在しません'); setLoading(false); return; }
       const d = snap.data();
-      if (d.phase !== 'lobby' && !d.players?.[user.uid]) { setErr('すでにゲームが進行中です'); setLoading(false); return; }
-      if (!d.players?.[user.uid]) {
-        await updateDoc(ref, { [`players.${user.uid}`]: { uid: user.uid, name: name.trim(), isBot: false, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null, ready: false, joinedAt: Date.now() } });
+
+      // すでに同じUIDで参加している場合はそのまま復帰
+      if (d.players?.[user.uid]) {
+        setRoomId(codeIn); sessionStorage.setItem('jinroh_room', codeIn);
+        setLoading(false);
+        return;
       }
+
+      // 同じ名前の既存プレイヤー（非Bot）がいる場合はデータごと引き継いで復帰
+      const existingSameName = Object.values(d.players || {}).find(
+        (p) => !p.isBot && p.name === trimmedName
+      );
+
+      if (existingSameName) {
+        const oldUid = existingSameName.uid;
+        const newUid = user.uid;
+        const nextPlayers = { ...(d.players || {}) };
+        delete nextPlayers[oldUid];
+        nextPlayers[newUid] = { ...existingSameName, uid: newUid, lastSeen: Date.now() };
+
+        // 宿敵・社長・前夜護衛などの参照UIDも書き換える
+        Object.values(nextPlayers).forEach((p) => {
+          if (p.nemesisUid === oldUid) nextPlayers[p.uid] = { ...nextPlayers[p.uid], nemesisUid: newUid };
+          if (p.bossUid === oldUid) nextPlayers[p.uid] = { ...nextPlayers[p.uid], bossUid: newUid };
+          if (p.lastGuardedUid === oldUid) nextPlayers[p.uid] = { ...nextPlayers[p.uid], lastGuardedUid: newUid };
+        });
+
+        // 投票の引き継ぎ
+        const nextVotes = {};
+        Object.entries(d.votes || {}).forEach(([k, v]) => {
+          nextVotes[k === oldUid ? newUid : k] = v === oldUid ? newUid : v;
+        });
+
+        // 夜の役職行動の引き継ぎ
+        const nextNightActions = {};
+        Object.entries(d.nightActions || {}).forEach(([k, v]) => {
+          const nk = k === oldUid ? newUid : k;
+          nextNightActions[nk] = {
+            ...v,
+            uid: v.uid === oldUid ? newUid : v.uid,
+            target: v.target === oldUid ? newUid : v.target,
+          };
+        });
+
+        // 夜のスキル行動の引き継ぎ
+        const nextNightSkillActions = {};
+        Object.entries(d.nightSkillActions || {}).forEach(([k, v]) => {
+          const nk = k === oldUid ? newUid : k;
+          nextNightSkillActions[nk] = {
+            ...v,
+            uid: v.uid === oldUid ? newUid : v.uid,
+            target: v.target === oldUid ? newUid : v.target,
+            target2: v.target2 === oldUid ? newUid : v.target2,
+          };
+        });
+
+        // 夜の完了状態の引き継ぎ
+        const nextNightReady = {};
+        Object.entries(d.nightReady || {}).forEach(([k, v]) => {
+          nextNightReady[k === oldUid ? newUid : k] = v;
+        });
+
+        // 占い結果・秘匿ログの引き継ぎ
+        const nextDivine = { ...(d.divineResults || {}) };
+        if (nextDivine[oldUid]) {
+          nextDivine[newUid] = nextDivine[oldUid];
+          delete nextDivine[oldUid];
+        }
+        const nextPrivateLogs = { ...(d.privateLogs || {}) };
+        if (nextPrivateLogs[oldUid]) {
+          nextPrivateLogs[newUid] = nextPrivateLogs[oldUid];
+          delete nextPrivateLogs[oldUid];
+        }
+
+        const updates = {
+          players: nextPlayers,
+          votes: nextVotes,
+          nightActions: nextNightActions,
+          nightSkillActions: nextNightSkillActions,
+          nightReady: nextNightReady,
+          divineResults: nextDivine,
+          privateLogs: nextPrivateLogs,
+        };
+        if (d.hostId === oldUid) updates.hostId = newUid;
+        if (d.pendingExecUid === oldUid) updates.pendingExecUid = newUid;
+        if (d.pendingBombUid === oldUid) updates.pendingBombUid = newUid;
+        if (d.cursedWolfUid === oldUid) updates.cursedWolfUid = newUid;
+
+        await updateDoc(ref, updates);
+        setRoomId(codeIn); sessionStorage.setItem('jinroh_room', codeIn);
+        setLoading(false);
+        return;
+      }
+
+      if (d.phase !== 'lobby') {
+        setErr('すでにゲームが進行中です（途中復帰は同じ名前で入力してください）');
+        setLoading(false);
+        return;
+      }
+
+      await updateDoc(ref, {
+        [`players.${user.uid}`]: {
+          uid: user.uid, name: trimmedName, isBot: false, alive: true, role: null, skill: null, skillUses: 0,
+          nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null,
+          ready: false, joinedAt: Date.now(), lastSeen: Date.now(),
+        },
+      });
       setRoomId(codeIn); sessionStorage.setItem('jinroh_room', codeIn);
     } catch { setErr('入室に失敗しました'); }
     setLoading(false);
+  };
+
+  const leaveLobby = async () => {
+    if (room?.phase === 'lobby' && user && room.hostId !== user.uid) {
+      await updateDoc(doc(db, 'rooms', roomId), {
+        [`players.${user.uid}`]: deleteField(),
+      }).catch(() => {});
+    }
+    setRoomId('');
+    sessionStorage.removeItem('jinroh_room');
   };
 
   const addBots = async (count) => {
@@ -288,7 +516,8 @@ export default function App() {
       usedNames.add(botName);
       updates[`players.${botUid}`] = {
         uid: botUid, name: botName, isBot: true, alive: true, role: null, skill: null,
-        skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null, ready: true, joinedAt: Date.now() + i,
+        skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null,
+        ready: true, joinedAt: Date.now() + i,
       };
     }
     await updateDoc(doc(db, 'rooms', roomId), updates);
@@ -361,8 +590,14 @@ export default function App() {
       });
 
       const finalDeck = shuffle(deck).slice(0, n);
-      const star2Pool = shuffle(pool.filter((k) => SKILLS[k]?.stars === 2));
+      // ★2を優先的に補充し、それでも足りなければ有効なpool全体から補充
+      const star2Pool = shuffle(pool.filter((k) => SKILLS[k]?.stars === 2 && !finalDeck.includes(k)));
       for (const k of star2Pool) {
+        if (finalDeck.length >= n) break;
+        finalDeck.push(k);
+      }
+      const otherPool = shuffle(pool.filter((k) => !finalDeck.includes(k)));
+      for (const k of otherPool) {
         if (finalDeck.length >= n) break;
         finalDeck.push(k);
       }
@@ -384,6 +619,22 @@ export default function App() {
           return true;
         });
         if (targetIdx !== undefined) assignedSkills[targetIdx] = skKey;
+      });
+
+      // それでもスキルが割り当てられていないプレイヤーがいる場合（★1全削除などで不足した時）は
+      // 条件に合うスキルをプール全体から重複許可で埋める
+      playerOrder.forEach((pIdx) => {
+        if (assignedSkills[pIdx] !== null) return;
+        const rKey = shuffledRoles[pIdx];
+        const validSkills = pool.filter((k) => {
+          const sk = SKILLS[k];
+          if (sk.humanOnly && ROLES[rKey].team !== 'human') return false;
+          if (sk.nonWolfOnly && rKey === 'werewolf') return false;
+          return true;
+        });
+        if (validSkills.length > 0) {
+          assignedSkills[pIdx] = pickRandom(validSkills);
+        }
       });
     }
 
@@ -437,7 +688,9 @@ export default function App() {
     }
 
     await updateDoc(doc(db, 'rooms', roomId), {
-      phase: 'role_check', day: 1, players: nextPlayers, votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '',
+      phase: 'role_check', day: 1,
+      dayTimerRunning: false, dayTimerRemaining: 180, dayTimerEndAt: null,
+      players: nextPlayers, votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '',
       nightActions: {}, nightSkillActions: {}, nightReady: {},
       divineResults: initDivine, mediumResults: [], privateLogs: {}, publicAnnouncements: [],
       gameLogs: initLogs.length ? [{ title: 'ゲーム開始時', entries: initLogs }] : [],
@@ -525,7 +778,8 @@ export default function App() {
     if (ep?.skill === 'bomber') {
       await updateDoc(doc(db, 'rooms', roomId), {
         players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs,
-        publicAnnouncements: [note], pendingBombUid: skillTarget, pendingBombNext: 'night', phase: 'bomb_revenge',
+        publicAnnouncements: [note], pendingBombUid: skillTarget, pendingBombNext: 'night',
+        dayTimerRunning: false, dayTimerEndAt: null, phase: 'bomb_revenge',
       });
       return;
     }
@@ -533,8 +787,8 @@ export default function App() {
     const win = checkWin(nextPlayers);
     if (win) await saveGameHistory(win, nextPlayers, room.day, roomId);
     await updateDoc(doc(db, 'rooms', roomId), win
-      ? { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs, publicAnnouncements: [note], winner: win, phase: 'result' }
-      : { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs, publicAnnouncements: [note], nightActions: {}, nightSkillActions: {}, nightReady: {}, cursedWolfUid: null, phase: 'night' }
+      ? { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs, publicAnnouncements: [note], winner: win, dayTimerRunning: false, dayTimerEndAt: null, phase: 'result' }
+      : { players: nextPlayers, lastExecuted: ep?.name || '', mediumResults: med, gameLogs: nextLogs, publicAnnouncements: [note], nightActions: {}, nightSkillActions: {}, nightReady: {}, cursedWolfUid: null, dayTimerRunning: false, dayTimerEndAt: null, phase: 'night' }
     );
   };
 
@@ -711,9 +965,16 @@ export default function App() {
       await saveGameHistory(win, nextPlayers, room.day, roomId);
       await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null, winner: win, phase: 'result' });
     } else if (nextPhase === 'day') {
-      await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null, day: (room.day || 1) + 1, votes: {}, nightActions: {}, nightSkillActions: {}, nightReady: {}, phase: 'day' });
+      await updateDoc(doc(db, 'rooms', roomId), {
+        players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null,
+        day: (room.day || 1) + 1, dayTimerRunning: false, dayTimerRemaining: 180, dayTimerEndAt: null,
+        votes: {}, nightActions: {}, nightSkillActions: {}, nightReady: {}, phase: 'day',
+      });
     } else {
-      await updateDoc(doc(db, 'rooms', roomId), { players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null, nightActions: {}, nightSkillActions: {}, nightReady: {}, phase: 'night' });
+      await updateDoc(doc(db, 'rooms', roomId), {
+        players: nextPlayers, publicAnnouncements: notes, gameLogs: nextLogs, pendingBombUid: null,
+        nightActions: {}, nightSkillActions: {}, nightReady: {}, phase: 'night',
+      });
     }
   };
 
@@ -865,12 +1126,18 @@ export default function App() {
     const deadTonight = new Set();
     let bombVictimUid = null;
 
+    // 生存中の人狼のうち1人でも看守に拘束されたら襲撃を確実に阻止
+    const anyWolfJailed = Object.values(nextPlayers).some(
+      (p) => p.alive && p.role === 'werewolf' && jailedUids.has(p.uid)
+    );
     const validWolfActs = Object.values(roleActs).filter((ra) => ra.action === 'attack' && !jailedUids.has(ra.uid) && nextPlayers[ra.uid]?.alive);
     const wolfAct = validWolfActs.pop();
     if (wolfAct?.target) {
       const vp = nextPlayers[wolfAct.target];
       nightLogEntries.push(`🐺 人狼陣営（代表:${nextPlayers[wolfAct.uid]?.name}）が ${vp?.name} を襲撃`);
-      if (!invisibleUids.has(wolfAct.target) && !guardedUids.has(wolfAct.target) && vp?.alive) {
+      if (anyWolfJailed) {
+        nightLogEntries.push(`🔒 人狼が看守に拘束されたため、今晩の襲撃は阻止された！`);
+      } else if (!invisibleUids.has(wolfAct.target) && !guardedUids.has(wolfAct.target) && vp?.alive) {
         if (vp.skill === 'tough_guy' && canUseSkill(vp)) {
           nextPlayers[vp.uid] = { ...vp, toughPending: true };
           addPrivate(vp.uid, `💪 ${room.day}日目夜：人狼に襲撃されましたがタフガイの能力で耐えました！（本日の投票後に死亡します）`);
@@ -952,11 +1219,20 @@ export default function App() {
         const p1 = nextPlayers[sa.target];
         const p2 = nextPlayers[sa.target2];
         if (p1 && p2) {
-          nextPlayers[sa.uid] = { ...nextPlayers[sa.uid], skillUses: 0 };
-          const s1 = p1.skill, u1 = p1.skillUses;
-          const s2 = p2.skill, u2 = p2.skillUses;
+          // 入れ替え前に両者のスキルと残回数を取得（自分が含まれる場合は催眠術師スキルを使用済みにする）
+          const s1 = p1.skill;
+          const u1 = p1.uid === sa.uid ? 0 : p1.skillUses;
+          const s2 = p2.skill;
+          const u2 = p2.uid === sa.uid ? 0 : p2.skillUses;
+
           nextPlayers[p1.uid] = { ...p1, skill: s2, skillUses: u2 };
           nextPlayers[p2.uid] = { ...p2, skill: s1, skillUses: u1 };
+
+          // 催眠術師自身が交換対象に含まれていない場合のみ、催眠術師本人の残回数を0にする
+          if (sa.uid !== p1.uid && sa.uid !== p2.uid && nextPlayers[sa.uid]) {
+            nextPlayers[sa.uid] = { ...nextPlayers[sa.uid], skillUses: 0 };
+          }
+
           const u1Ok = s2 ? canUseSkill({ role: p1.role, skill: s2 }) : true;
           const u2Ok = s1 ? canUseSkill({ role: p2.role, skill: s1 }) : true;
           addPrivate(p1.uid, `🌀 催眠術師によりスキルが入れ替わりました！現在のスキル：${s2 ? SKILLS[s2].name : 'なし'}${!u1Ok ? '（※現在の陣営では発動不可）' : ''}`);
@@ -987,16 +1263,22 @@ export default function App() {
     if (win) await saveGameHistory(win, nextPlayers, room.day, roomId);
     await updateDoc(doc(db, 'rooms', roomId), win
       ? { players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, gameLogs: nextLogs, lastNightSummary: summary, publicAnnouncements: announcements, winner: win, phase: 'result' }
-      : { players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, gameLogs: nextLogs, lastNightSummary: summary, publicAnnouncements: announcements, cursedWolfUid: nextCursedWolf, day: (room.day || 1) + 1, votes: {}, nightActions: {}, nightSkillActions: {}, nightReady: {}, phase: 'day' }
+      : {
+          players: nextPlayers, divineResults: nextDivine, privateLogs: nextPrivateLogs, gameLogs: nextLogs,
+          lastNightSummary: summary, publicAnnouncements: announcements, cursedWolfUid: nextCursedWolf,
+          day: (room.day || 1) + 1, dayTimerRunning: false, dayTimerRemaining: 180, dayTimerEndAt: null,
+          votes: {}, nightActions: {}, nightSkillActions: {}, nightReady: {}, phase: 'day',
+        }
     );
   };
 
   const backLobby = () => {
     const rp = {};
-    players.forEach((p) => { rp[p.uid] = { ...p, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null, ready: p.isBot ? true : false }; });
+    players.forEach((p) => { rp[p.uid] = { ...p, alive: true, role: null, skill: null, skillUses: 0, nemesisUid: null, nemesisDeadBeforeMe: false, bossUid: null, toughPending: false, lastGuardedUid: null, ready: p.isBot ? true : false, lastSeen: Date.now() }; });
     setControlUid('');
     updateDoc(doc(db, 'rooms', roomId), {
-      phase: 'lobby', day: 1, players: rp, votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '',
+      phase: 'lobby', day: 1, dayTimerRunning: false, dayTimerRemaining: 180, dayTimerEndAt: null,
+      players: rp, votes: {}, pendingVoteSummary: null, pendingMayorTieBreak: '',
       nightActions: {}, nightSkillActions: {}, nightReady: {},
       divineResults: {}, mediumResults: [], privateLogs: {}, publicAnnouncements: [], gameLogs: [],
       pendingExecUid: null, pendingBombUid: null, pendingVoteLogs: [], cursedWolfUid: null, lastNightSummary: '', lastExecuted: null, winner: null,
@@ -1227,7 +1509,7 @@ export default function App() {
                 <button onClick={() => { navigator.clipboard.writeText(roomId); setCopied(true); setTimeout(() => setCopied(false), 2000); }} className="px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs font-bold text-stone-200 flex items-center gap-1">
                   {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}{copied ? 'コピー済' : 'コピー'}
                 </button>
-                <button onClick={() => { setRoomId(''); sessionStorage.removeItem('jinroh_room'); }} className="p-2 rounded-xl bg-stone-900 border border-stone-700 text-stone-400"><LogOut className="w-4 h-4" /></button>
+                <button onClick={leaveLobby} className="p-2 rounded-xl bg-stone-900 border border-stone-700 text-stone-400"><LogOut className="w-4 h-4" /></button>
               </div>
             </div>
             {err && <div className="p-3 rounded-xl bg-red-950/80 border border-red-700/50 text-red-200 text-sm">{err}</div>}
@@ -1523,7 +1805,7 @@ export default function App() {
             )}
             <div className="bg-stone-950/85 border border-stone-800 rounded-2xl p-4 flex items-center justify-between gap-2">
               <span className="text-sm text-stone-400">確認済み：{players.filter((p) => p.ready).length} / {players.length}人</span>
-              {isHost && <button onClick={() => askConfirm('昼の議論に進みますか？', () => updateDoc(doc(db, 'rooms', roomId), { phase: 'day', votes: {}, nightActions: {}, nightSkillActions: {}, nightReady: {} }))} className="shrink-0 whitespace-nowrap px-4 py-2 rounded-xl bg-amber-600 text-stone-950 font-serif font-bold text-sm flex items-center gap-1">昼の議論へ<ChevronRight className="w-4 h-4" /></button>}
+              {isHost && <button onClick={() => askConfirm('昼の議論に進みますか？', () => updateDoc(doc(db, 'rooms', roomId), { phase: 'day', dayTimerRunning: false, dayTimerRemaining: 180, dayTimerEndAt: null, votes: {}, nightActions: {}, nightSkillActions: {}, nightReady: {} }))} className="shrink-0 whitespace-nowrap px-4 py-2 rounded-xl bg-amber-600 text-stone-950 font-serif font-bold text-sm flex items-center gap-1">昼の議論へ<ChevronRight className="w-4 h-4" /></button>}
             </div>
           </div>
         </div>
@@ -1736,11 +2018,25 @@ export default function App() {
           {/* === フェーズ：昼の議論 === */}
           {room.phase === 'day' && (
             <div className="bg-stone-950/85 border border-stone-800 rounded-2xl p-4 space-y-3 shadow-xl">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-stone-400 font-serif">議論タイマー</span>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-2xl font-bold text-amber-300">{Math.floor(sec / 60)}:{(sec % 60).toString().padStart(2, '0')}</span>
-                  <button onClick={() => setRunning(!running)} className="px-2.5 py-1 rounded bg-stone-800 border border-stone-700 text-xs font-bold">{running ? '停止' : '開始'}</button>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-stone-400 font-serif">議論タイマー（全員同期）</span>
+                <div className="flex items-center gap-1.5">
+                  <span className={`font-mono text-2xl font-bold ${sec === 0 ? 'text-red-400 animate-pulse' : 'text-amber-300'}`}>
+                    {Math.floor(sec / 60)}:{(sec % 60).toString().padStart(2, '0')}
+                  </span>
+                  {isHost && (
+                    <>
+                      <button onClick={toggleDayTimer} className="px-2.5 py-1 rounded bg-stone-800 border border-stone-700 text-xs font-bold">
+                        {room.dayTimerRunning ? '停止' : '開始'}
+                      </button>
+                      <button onClick={() => addDayTimerSec(30)} className="px-2 py-1 rounded bg-stone-800 border border-stone-700 text-xs font-bold">
+                        +30s
+                      </button>
+                      <button onClick={resetDayTimer} className="px-2 py-1 rounded bg-stone-800 border border-stone-700 text-xs font-bold">
+                        ↺
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -1784,7 +2080,7 @@ export default function App() {
                 )}
               </div>
 
-              {isHost && <button onClick={() => askConfirm('処刑の投票へ進みますか？', () => updateDoc(doc(db, 'rooms', roomId), { phase: 'vote', votes: {} }))} className="w-full py-3.5 rounded-xl bg-red-900 hover:bg-red-800 border border-red-600/50 font-serif font-bold tracking-wider text-stone-100">処刑の投票へ進む</button>}
+              {isHost && <button onClick={() => askConfirm('処刑の投票へ進みますか？', () => updateDoc(doc(db, 'rooms', roomId), { phase: 'vote', dayTimerRunning: false, dayTimerEndAt: null, votes: {} }))} className="w-full py-3.5 rounded-xl bg-red-900 hover:bg-red-800 border border-red-600/50 font-serif font-bold tracking-wider text-stone-100">処刑の投票へ進む</button>}
             </div>
           )}
 
