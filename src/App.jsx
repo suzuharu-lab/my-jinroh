@@ -375,7 +375,7 @@ export default function App() {
 
       await updateDoc(ref, { [`players.${user.uid}`]: makePlayer(user.uid, trimmed) });
       setRoomId(codeIn); sessionStorage.setItem('jinroh_room', codeIn);
-    } catch { setErr('入室に失敗しました'); }
+    } catch { setErr('参加に失敗しました'); }
     setLoading(false);
   };
 
@@ -499,7 +499,7 @@ export default function App() {
       }
       if (p.skill === 'salaryman') {
         if (boss) { nextPlayers[p.uid].bossUid = boss.uid; initLogs.push(`💼 サラリーマン ${p.name} に社長（${boss.name}）の正体が伝達された`); }
-        else initLogs.push(`💼 サラリーマン ${p.name} が配置された（この村に社長は不在）`);
+        else initLogs.push(`💼 サラリーマン ${p.name} が配置された（社長は不在）`);
       }
     });
 
@@ -967,21 +967,21 @@ export default function App() {
               <div className="space-y-1">
                 <p className="text-[11px] tracking-[0.35em] text-amber-500/80 font-semibold uppercase">Chaos Werewolf · Skill Edition</p>
                 <h1 className="text-4xl font-black tracking-wider font-serif bg-gradient-to-b from-amber-200 via-amber-400 to-red-500 bg-clip-text text-transparent drop-shadow">カオス人狼</h1>
-                <p className="text-xs text-stone-400">全18種の秘術カード × 疑心暗鬼の心理戦</p>
+                <p className="text-xs text-stone-400">全18種のスキルカード × 疑心暗鬼の心理戦</p>
               </div>
             </div>
             {err && <div className="p-3 rounded-xl bg-red-950/80 border border-red-700/60 text-red-200 text-sm flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{err}</div>}
             <div className="bg-stone-950/85 backdrop-blur border border-amber-900/50 rounded-2xl p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.7)]">
-              <input type="text" maxLength={20} placeholder="村人としての名前を入力" value={name} onChange={(e) => setName(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-black/70 border border-stone-700 focus:border-amber-500 outline-none text-stone-100 placeholder-stone-500" />
+              <input type="text" maxLength={20} placeholder="ニックネームを入力" value={name} onChange={(e) => setName(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-black/70 border border-stone-700 focus:border-amber-500 outline-none text-stone-100 placeholder-stone-500" />
               <button onClick={createRoom} disabled={loading || !user} className="w-full py-3.5 rounded-xl bg-gradient-to-r from-red-900 via-red-800 to-red-900 hover:from-red-800 hover:to-red-800 border border-amber-500/40 font-serif font-bold tracking-wider text-amber-100 shadow-lg flex items-center justify-center gap-2">
-                <Sparkles className="w-5 h-5 text-amber-300" />新たな村を建てる（ホスト）
+                <Sparkles className="w-5 h-5 text-amber-300" />部屋を作る（ホスト）
               </button>
               <div className="flex items-center gap-2 py-1">
-                <div className="h-px flex-1 bg-stone-800" /><span className="text-[11px] text-stone-500">または招待コードで入村</span><div className="h-px flex-1 bg-stone-800" />
+                <div className="h-px flex-1 bg-stone-800" /><span className="text-[11px] text-stone-500">または部屋番号で参加</span><div className="h-px flex-1 bg-stone-800" />
               </div>
               <div className="flex gap-2 w-full">
                 <input type="text" inputMode="numeric" maxLength={4} placeholder="0000" value={codeIn} onChange={(e) => setCodeIn(e.target.value.replace(/\D/g, ''))} className="flex-1 min-w-0 px-3 py-3 rounded-xl bg-black/70 border border-stone-700 focus:border-amber-500 outline-none text-center font-mono text-xl tracking-[0.25em] text-amber-300" />
-                <button onClick={joinRoom} disabled={loading || !user} className="shrink-0 whitespace-nowrap px-5 py-3 rounded-xl bg-amber-700 hover:bg-amber-600 border border-amber-400/40 font-serif font-bold text-stone-950">入村</button>
+                <button onClick={joinRoom} disabled={loading || !user} className="shrink-0 whitespace-nowrap px-5 py-3 rounded-xl bg-amber-700 hover:bg-amber-600 border border-amber-400/40 font-serif font-bold text-stone-950">参加</button>
               </div>
             </div>
           </div>
@@ -1004,7 +1004,7 @@ export default function App() {
           <div className="max-w-md mx-auto space-y-4">
             <div className="flex items-center justify-between bg-stone-950/90 border border-amber-900/50 rounded-2xl p-4 shadow-lg">
               <div>
-                <div className="text-[11px] text-amber-500/80 tracking-widest">村の合言葉（部屋番号）</div>
+                <div className="text-[11px] text-amber-500/80 tracking-widest">部屋番号</div>
                 <div className="text-3xl font-mono font-black tracking-[0.2em] text-amber-300">{roomId}</div>
               </div>
               <div className="flex gap-2">
@@ -1017,7 +1017,7 @@ export default function App() {
             {err && <div className="p-3 rounded-xl bg-red-950/80 border border-red-700/50 text-red-200 text-sm">{err}</div>}
 
             <div className="bg-stone-950/85 border border-stone-800 rounded-2xl p-4 space-y-3">
-              <div className="font-serif font-bold text-sm text-amber-200">集まった村人 ({players.length}人 {botCount > 0 && `/ Bot ${botCount}人`})</div>
+              <div className="font-serif font-bold text-sm text-amber-200">参加者 ({players.length}人 {botCount > 0 && `/ Bot ${botCount}人`})</div>
               {isHost && (
                 <div className="flex flex-wrap gap-1.5">
                   <button onClick={() => addBots(1)} className="px-2.5 py-1.5 rounded-lg bg-stone-900 border border-amber-700/40 text-amber-300 text-xs font-bold flex items-center gap-1"><UserPlus className="w-3.5 h-3.5" />＋Bot 1人</button>
@@ -1073,7 +1073,7 @@ export default function App() {
 
             <div className="bg-stone-950/85 border border-amber-900/40 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 font-serif font-bold text-sm text-amber-300"><Zap className="w-4 h-4" />秘術スキル</div>
+                <div className="flex items-center gap-2 font-serif font-bold text-sm text-amber-300"><Zap className="w-4 h-4" />スキル</div>
                 {isHost ? (
                   <button onClick={() => patchRoom({ skillsEnabled: !room.skillsEnabled })} className={`px-3 py-1 rounded-lg text-xs font-bold border ${room.skillsEnabled ? 'bg-amber-600 border-amber-400 text-stone-950' : 'bg-stone-900 border-stone-700 text-stone-400'}`}>{room.skillsEnabled ? 'ON' : 'OFF'}</button>
                 ) : <span className="text-xs font-bold text-amber-400">{room.skillsEnabled ? 'ON' : 'OFF'}</span>}
@@ -1107,9 +1107,9 @@ export default function App() {
             </div>
 
             {isHost ? (
-              <button onClick={() => askConfirm('配役を開始してゲームに進みますか？', startGame)} className="w-full py-4 rounded-2xl bg-gradient-to-r from-red-900 via-red-800 to-red-900 hover:from-red-800 hover:to-red-800 border border-amber-500/50 font-serif font-extrabold tracking-wider text-amber-100 shadow-lg flex items-center justify-center gap-2"><Play className="w-5 h-5 text-amber-300" />運命の配役を開始する</button>
+              <button onClick={() => askConfirm('ゲームを開始しますか？', startGame)} className="w-full py-4 rounded-2xl bg-gradient-to-r from-red-900 via-red-800 to-red-900 hover:from-red-800 hover:to-red-800 border border-amber-500/50 font-serif font-extrabold tracking-wider text-amber-100 shadow-lg flex items-center justify-center gap-2"><Play className="w-5 h-5 text-amber-300" />ゲームを開始する</button>
             ) : (
-              <div className="text-center p-4 rounded-2xl bg-stone-950/80 border border-stone-800 text-sm text-stone-400">村長（ホスト）の開始を待っています…</div>
+              <div className="text-center p-4 rounded-2xl bg-stone-950/80 border border-stone-800 text-sm text-stone-400">ホストの開始を待っています…</div>
             )}
           </div>
         </div>
@@ -1138,11 +1138,11 @@ export default function App() {
                 </select>
               </div>
             )}
-            <h2 className="text-center font-serif font-bold text-lg text-amber-200 tracking-wide">秘匿カードの確認</h2>
+            <h2 className="text-center font-serif font-bold text-lg text-amber-200 tracking-wide">役職・スキルの確認</h2>
             {!revealed ? (
               <button onClick={() => setRevealed(true)} className="w-full h-64 rounded-3xl bg-gradient-to-b from-stone-900 to-black border-2 border-amber-700/60 shadow-[0_0_40px_rgba(0,0,0,0.9)] flex flex-col items-center justify-center gap-3">
                 <div className="w-16 h-16 rounded-full border border-amber-500/50 flex items-center justify-center bg-red-950/40"><Eye className="w-8 h-8 text-amber-400" /></div>
-                <span className="font-serif font-bold text-amber-200 tracking-wider">タップして正体と秘術をめくる</span>
+                <span className="font-serif font-bold text-amber-200 tracking-wider">タップしてカードをめくる</span>
               </button>
             ) : (
               <div className="space-y-3">
@@ -1156,12 +1156,12 @@ export default function App() {
 
                 {sk && (
                   <div className="p-5 rounded-3xl border-2 bg-amber-950/35 border-amber-600/60 text-center space-y-2 shadow-xl">
-                    <div className="text-xs text-amber-400 font-bold flex items-center justify-center gap-1 tracking-widest"><Zap className="w-3.5 h-3.5" />秘術カード（{renderStars(sk.stars)}）</div>
+                    <div className="text-xs text-amber-400 font-bold flex items-center justify-center gap-1 tracking-widest"><Zap className="w-3.5 h-3.5" />スキルカード（{renderStars(sk.stars)}）</div>
                     <div className="text-2xl font-serif font-black text-amber-200">【{sk.name}】</div>
                     <p className="text-xs text-stone-200 leading-relaxed">{sk.desc}</p>
                     {me.skill === 'beppan' && <div className="p-2 rounded-xl bg-red-950/90 border border-red-700/60 text-red-200 text-xs font-bold">※あなたは元の役職に関わらず「別班陣営（単独勝利）」に変化しました！</div>}
                     {me.skill === 'avenger' && nemesis && <div className="p-2 rounded-xl bg-purple-950/90 border border-purple-700/60 text-purple-200 text-xs font-bold">🎯 あなたの宿敵：【{nemesis.name}】</div>}
-                    {me.skill === 'salaryman' && <div className="p-2 rounded-xl bg-sky-950/90 border border-sky-700/60 text-sky-200 text-xs font-bold">{boss ? `💼 この村の社長：【${boss.name}】（確定市民陣営）` : '💼 この村には「社長」がいません'}</div>}
+                    {me.skill === 'salaryman' && <div className="p-2 rounded-xl bg-sky-950/90 border border-sky-700/60 text-sky-200 text-xs font-bold">{boss ? `💼 社長：【${boss.name}】（確定市民陣営）` : '💼 「社長」はいません'}</div>}
                   </div>
                 )}
 
@@ -1193,7 +1193,7 @@ export default function App() {
                 )}
 
                 {!me?.ready ? (
-                  <button onClick={() => patchRoom({ [`players.${activeUid}.ready`]: true })} className="w-full py-3.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-stone-950 font-serif font-extrabold tracking-wider">確認を完了する</button>
+                  <button onClick={() => patchRoom({ [`players.${activeUid}.ready`]: true })} className="w-full py-3.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-stone-950 font-serif font-extrabold tracking-wider">確認完了</button>
                 ) : <div className="text-center text-emerald-400 font-bold text-sm">✓ 確認完了</div>}
               </div>
             )}
@@ -1270,7 +1270,7 @@ export default function App() {
               </div>
             )}
 
-            {isHost && <button onClick={() => askConfirm('ロビー（村）へ戻りますか？', backLobby)} className="w-full py-4 rounded-2xl bg-gradient-to-r from-red-900 to-amber-900 border border-amber-500/40 font-serif font-bold text-amber-100 flex items-center justify-center gap-2"><RotateCcw className="w-5 h-5" />ロビー（村）へ戻る</button>}
+            {isHost && <button onClick={() => askConfirm('ロビーに戻りますか？', backLobby)} className="w-full py-4 rounded-2xl bg-gradient-to-r from-red-900 to-amber-900 border border-amber-500/40 font-serif font-bold text-amber-100 flex items-center justify-center gap-2"><RotateCcw className="w-5 h-5" />ロビーに戻る</button>}
           </div>
         </div>
       </WolfBackdrop>
@@ -1301,7 +1301,7 @@ export default function App() {
                 </select>
               </div>
               {['vote', 'night', 'bomb_revenge'].includes(room.phase) && (
-                <button onClick={autoFillBots} className="w-full py-1.5 rounded-lg bg-purple-800 hover:bg-purple-700 text-white font-bold">🤖 Bot全員の未入力行動をランダムで自動入力する</button>
+                <button onClick={autoFillBots} className="w-full py-1.5 rounded-lg bg-purple-800 hover:bg-purple-700 text-white font-bold">🤖 Botの行動を自動入力</button>
               )}
             </div>
           )}
@@ -1321,21 +1321,21 @@ export default function App() {
               <div><strong className={myRole.color}>【役職：{myRole.name}】</strong> {myRole.desc}</div>
               {mySkill ? (
                 <div>
-                  <strong className="text-amber-300">【秘術：{mySkill.name}（残{me.skillUses >= 90 ? '∞' : me.skillUses}回）】</strong> {mySkill.desc}
+                  <strong className="text-amber-300">【スキル：{mySkill.name}（残{me.skillUses >= 90 ? '∞' : me.skillUses}回）】</strong> {mySkill.desc}
                   {!skillUsable && <span className="block text-red-400 font-bold mt-0.5">※現在の陣営では発動できません</span>}
                 </div>
-              ) : <div className="text-stone-500">秘術：なし</div>}
+              ) : <div className="text-stone-500">スキル：なし</div>}
               {me?.role === 'werewolf' && (
                 <div className="p-2 rounded-lg bg-red-950/70 border border-red-800/60 text-red-200 font-bold">
                   🐺 仲間の人狼：{players.filter((p) => p.role === 'werewolf' && p.uid !== activeUid).map((w) => `${w.name}${!w.alive ? '(死亡)' : ''}`).join('、') || 'なし（あなただけ）'}
                 </div>
               )}
               {me?.nemesisUid && <div className="text-purple-300 font-bold">🎯 宿敵：{room.players[me.nemesisUid]?.name}</div>}
-              {me?.skill === 'salaryman' && <div className="text-sky-300 font-bold">💼 {me?.bossUid ? `この村の社長：${room.players[me.bossUid]?.name}` : 'この村に社長はいません'}</div>}
+              {me?.skill === 'salaryman' && <div className="text-sky-300 font-bold">💼 {me?.bossUid ? `社長：${room.players[me.bossUid]?.name}` : '社長はいません'}</div>}
             </div>
           )}
 
-          {!me?.alive && <div className="p-2.5 rounded-xl bg-black/60 border border-stone-800 text-stone-400 text-xs text-center">{me?.name} はすでに命を落としています（霊界から観戦中）</div>}
+          {!me?.alive && <div className="p-2.5 rounded-xl bg-black/60 border border-stone-800 text-stone-400 text-xs text-center">{me?.name} は死亡しています（観戦中）</div>}
           {(room.publicAnnouncements || []).length > 0 && (
             <div className="p-3.5 rounded-xl bg-red-950/50 border border-amber-700/50 text-amber-100 text-xs space-y-1 font-medium">
               {room.publicAnnouncements.map((msg, i) => <div key={i}>{msg}</div>)}
@@ -1381,12 +1381,12 @@ export default function App() {
 
               {me?.alive && me?.skill === 'dictator' && skillUsable && me?.skillUses > 0 && (
                 <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-600/50 space-y-2">
-                  <div className="text-xs font-bold text-amber-300">⚖️ 秘術発動：【独裁者】（ゲーム中1回）</div>
+                  <div className="text-xs font-bold text-amber-300">⚖️ スキル発動：【独裁者】（ゲーム中1回）</div>
                   <select value={skillTarget} onChange={(e) => setSkillTarget(e.target.value)} className="w-full p-2 rounded-lg bg-black border border-stone-700 text-xs">
                     <option value="">処刑する対象を選択…</option>
                     {alive.filter((p) => p.uid !== activeUid).map((p) => <option key={p.uid} value={p.uid}>{p.name}</option>)}
                   </select>
-                  <button onClick={() => askConfirm('独裁者を発動してこの人を処刑しますか？', triggerDictator)} disabled={!skillTarget} className="w-full py-2 rounded-lg bg-amber-600 text-stone-950 font-extrabold text-xs disabled:opacity-40">議論を強制終了してこの人を処刑する！</button>
+                  <button onClick={() => askConfirm('独裁者を発動してこの人を処刑しますか？', triggerDictator)} disabled={!skillTarget} className="w-full py-2 rounded-lg bg-amber-600 text-stone-950 font-extrabold text-xs disabled:opacity-40">強制終了してこの人を処刑する</button>
                 </div>
               )}
 
@@ -1416,14 +1416,14 @@ export default function App() {
                 )}
               </div>
 
-              {isHost && <button onClick={() => askConfirm('処刑の投票へ進みますか？', () => patchRoom({ phase: 'vote', ...makeTimer(180, false), votes: {} }))} className="w-full py-3.5 rounded-xl bg-red-900 hover:bg-red-800 border border-red-600/50 font-serif font-bold tracking-wider text-stone-100">処刑の投票へ進む</button>}
+              {isHost && <button onClick={() => askConfirm('投票へ進みますか？', () => patchRoom({ phase: 'vote', ...makeTimer(180, false), votes: {} }))} className="w-full py-3.5 rounded-xl bg-red-900 hover:bg-red-800 border border-red-600/50 font-serif font-bold tracking-wider text-stone-100">投票へ進む</button>}
             </div>
           )}
 
           {/* 処刑投票 */}
           {room.phase === 'vote' && (
             <div className="bg-stone-950/90 border border-red-900/60 rounded-2xl p-4 space-y-3 shadow-2xl">
-              <div className="font-serif font-bold text-sm text-red-300">処刑する者を指名 ({Object.keys(room.votes || {}).length}/{alive.length}人完了)</div>
+              <div className="font-serif font-bold text-sm text-red-300">投票する人を選択 ({Object.keys(room.votes || {}).length}/{alive.length}人完了)</div>
               {me?.skill === 'mayor' && skillUsable && <div className="text-xs text-amber-300 font-bold">👑 社長パッシブ発動中：あなたの投票は「2票分」になり、同票時は優先されます</div>}
               {room.cursedWolfUid === activeUid && <div className="text-xs text-red-400 font-bold">🎎 呪いの人形により、今日のあなたの投票は無効化されます</div>}
               {me?.alive && !room.votes?.[activeUid] ? (
@@ -1433,10 +1433,10 @@ export default function App() {
                       <button key={p.uid} onClick={() => setTarget(p.uid)} className={`w-full p-3 rounded-xl border text-left text-sm font-bold ${target === p.uid ? 'bg-red-950/80 border-red-500 text-red-200' : 'bg-black/60 border-stone-800 text-stone-200'}`}>{p.name}</button>
                     ))}
                   </div>
-                  <button onClick={() => target && patchRoom({ [`votes.${activeUid}`]: target })} disabled={!target} className="w-full py-3 rounded-xl bg-red-800 hover:bg-red-700 disabled:opacity-40 font-serif font-bold text-white">この者に投票する</button>
+                  <button onClick={() => target && patchRoom({ [`votes.${activeUid}`]: target })} disabled={!target} className="w-full py-3 rounded-xl bg-red-800 hover:bg-red-700 disabled:opacity-40 font-serif font-bold text-white">この人に投票する</button>
                 </>
               ) : <div className="text-center py-4 text-sm text-emerald-400 font-bold">✓ 投票完了（未投票Botは締切時に自動投票されます）</div>}
-              {isHost && <button onClick={() => askConfirm('開票して処刑を実行しますか？', resolveVotes)} className="w-full py-3 rounded-xl bg-amber-600 text-stone-950 font-serif font-extrabold">開票して処刑を実行する</button>}
+              {isHost && <button onClick={() => askConfirm('開票して処刑しますか？', resolveVotes)} className="w-full py-3 rounded-xl bg-amber-600 text-stone-950 font-serif font-extrabold">開票して処刑する</button>}
             </div>
           )}
 
@@ -1513,7 +1513,7 @@ export default function App() {
                         );
                       })}
                     </div>
-                    <button onClick={submitNightRole} disabled={!target} className="w-full py-3 rounded-xl bg-indigo-900 hover:bg-indigo-800 border border-indigo-500/40 disabled:opacity-40 font-serif font-bold text-white">役職行動を確定する</button>
+                    <button onClick={submitNightRole} disabled={!target} className="w-full py-3 rounded-xl bg-indigo-900 hover:bg-indigo-800 border border-indigo-500/40 disabled:opacity-40 font-serif font-bold text-white">決定する</button>
                   </>
                 ) : <div className="text-center py-2 text-xs text-stone-400">{room.nightActions?.[activeUid] ? '✓ 役職行動を送信しました' : 'あなたの役職の夜行動はありません'}</div>}
               </div>
@@ -1521,7 +1521,7 @@ export default function App() {
               {me?.alive && mySkill && skillUsable && mySkill.timing === 'night' && me.skillUses > 0 && (
                 <div className="bg-stone-950/90 border border-amber-700/60 rounded-2xl p-4 space-y-3 shadow-xl">
                   <div className="flex justify-between items-center">
-                    <span className="font-serif font-bold text-sm text-amber-300 flex items-center gap-1.5"><Zap className="w-4 h-4" />秘術：【{mySkill.name}】</span>
+                    <span className="font-serif font-bold text-sm text-amber-300 flex items-center gap-1.5"><Zap className="w-4 h-4" />スキル：【{mySkill.name}】</span>
                     <span className="text-xs text-stone-400">残り {me.skillUses >= 90 ? '∞' : me.skillUses} 回</span>
                   </div>
                   <p className="text-xs text-stone-300">{mySkill.desc}</p>
@@ -1546,19 +1546,19 @@ export default function App() {
                           </select>
                         </div>
                       )}
-                      <button onClick={submitNightSkill} className="w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-stone-950 font-serif font-extrabold text-sm">秘術【{mySkill.name}】を行使する</button>
+                      <button onClick={submitNightSkill} className="w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-stone-950 font-serif font-extrabold text-sm">【{mySkill.name}】を使う</button>
                     </>
-                  ) : <div className="text-center py-2 text-xs text-amber-400 font-bold">✓ 秘術使用を予約しました</div>}
+                  ) : <div className="text-center py-2 text-xs text-amber-400 font-bold">✓ スキル使用を予約しました</div>}
                 </div>
               )}
 
               {me?.alive && (
                 <button disabled={Boolean(room.nightReady?.[activeUid])} onClick={() => patchRoom({ [`nightReady.${activeUid}`]: true })} className={`w-full py-3.5 rounded-xl font-serif font-extrabold tracking-wider border ${room.nightReady?.[activeUid] ? 'bg-emerald-950/50 border-emerald-700/60 text-emerald-300 cursor-default' : 'bg-emerald-700 hover:bg-emerald-600 border-emerald-400/50 text-white'}`}>
-                  {room.nightReady?.[activeUid] ? '✓ 夜の行動を完了しました' : '夜の行動完了（準備OK）'}
+                  {room.nightReady?.[activeUid] ? '✓ 夜の行動を完了しました' : '準備OK'}
                 </button>
               )}
 
-              {isHost && <button onClick={() => askConfirm('夜明けを迎えて結果を解決しますか？', resolveNight)} className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-700 to-amber-600 hover:from-amber-600 hover:to-amber-500 text-stone-950 font-serif font-extrabold tracking-wider">夜明けを迎える（結果を解決）</button>}
+              {isHost && <button onClick={() => askConfirm('夜明けを迎えますか？', resolveNight)} className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-700 to-amber-600 hover:from-amber-600 hover:to-amber-500 text-stone-950 font-serif font-extrabold tracking-wider">夜明けを迎える</button>}
             </div>
           )}
         </div>
