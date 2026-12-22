@@ -18,8 +18,35 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-// public フォルダ内の「人狼main.ogp.jpg」のURLパス
+// public フォルダ内のメイン画像
 const HERO_IMAGE = '/ogp.jpg';
+
+// スキルキーと public/skills/ 内のファイル名のマッピング
+const SKILL_IMAGE_MAP = {
+  beppan: 'beppan.jpg',
+  assassin: 'ansatsu.jpg',
+  dictator: 'dokusai.jpg',
+  lawyer: 'bengoshi.jpg',
+  doctor: 'isya.jpg',
+  mimic: 'monomane.jpg',
+  hypnotist: 'saimin.jpg',
+  tough_guy: 'tahugai.jpg',
+  mayor: 'syatyo.jpg',
+  thief: 'dorobo.jpg',
+  invisible: 'tomei.jpg',
+  bomber: 'bomber.jpg',
+  jailer: 'kansyu.jpg',
+  avenger: 'hukusyu.jpg',
+  detective: 'tante.jpg',
+  reporter: 'kisya.jpg',
+  cursed_doll: 'noroi.jpg',
+  salaryman: 'sarari.jpg',
+};
+
+const getSkillImage = (skillKey) => {
+  const filename = SKILL_IMAGE_MAP[skillKey];
+  return filename ? `/skills/${filename}` : null;
+};
 
 const ROLES = {
   villager: { id: 'villager', name: '市民', team: 'human', color: 'text-emerald-300', bg: 'bg-emerald-950/50', border: 'border-emerald-700/50', icon: Users, desc: '能力はありません。昼の議論と投票で人狼を見つけ出し処刑します。', action: null },
@@ -156,6 +183,20 @@ const remapPlayerUid = (d, oldUid, newUid, existing) => {
   return updates;
 };
 
+const SkillCardImage = ({ skillKey, className = '' }) => {
+  const src = getSkillImage(skillKey);
+  const name = SKILLS[skillKey]?.name || '';
+  if (!src) return null;
+  return (
+    <img
+      src={src}
+      alt={name}
+      onError={(e) => { e.currentTarget.style.display = 'none'; }}
+      className={className}
+    />
+  );
+};
+
 const WolfBackdrop = ({ children, mode = 'night' }) => {
   const bgMap = {
     top: 'from-[#1a0508] via-[#0b070c] to-[#050406]',
@@ -255,7 +296,6 @@ export default function App() {
 
   const isHost = room?.hostId === user?.uid;
 
-  // ロビー：生存通知・タブ閉じ時の自動退出・ホスト側の無通信自動削除（時計ズレ非依存）
   useEffect(() => {
     if (!roomId || !user?.uid || !room || room.phase !== 'lobby') return;
     const hostId = room.hostId;
@@ -306,7 +346,6 @@ export default function App() {
     };
   }, [roomId, user?.uid, room?.phase, room?.hostId, isHost]);
 
-  // 昼・夜共通タイマー（1回書き込み＋各端末ローカル1秒カウント）
   useEffect(() => {
     if (!room) { timerTickRef.current = null; return; }
     if (room.phase !== 'day' && room.phase !== 'night') return;
@@ -507,7 +546,6 @@ export default function App() {
         if (idx !== undefined) assignedSkills[idx] = skKey;
       });
 
-      // ★1全削除などで不足した枠を、条件に合う有効スキルから重複許可で補充
       playerOrder.forEach((pIdx) => {
         if (assignedSkills[pIdx] !== null) return;
         const rKey = shuffledRoles[pIdx];
@@ -993,11 +1031,10 @@ export default function App() {
     </div>
   );
 
-  // --- 1. トップ画面（画像ヒーロー＋ダークゴールド操作パネル） ---
+  // --- 1. トップ画面 ---
   if (!roomId || !room) {
     return (
       <div className="min-h-screen bg-[#0b0708] text-stone-100 relative overflow-x-hidden">
-        {/* ぼかし背景（赤い満月の空気感を画面全体に広げる） */}
         <div
           aria-hidden="true"
           className="pointer-events-none fixed -inset-6 bg-cover bg-center z-0"
@@ -1015,10 +1052,8 @@ export default function App() {
         />
 
         <main className="relative z-10 w-full max-w-xl mx-auto pb-12 sm:pt-5 sm:px-4">
-          {/* SEO用の見出し（見た目は画像のタイトルをそのまま活かす） */}
           <h1 className="sr-only">カオス人狼｜アプリ不要・全18種スキルのブラウザ人狼ゲーム</h1>
 
-          {/* 上部：文字やカードが切れないメイン画像エリア */}
           <div className="relative w-full bg-[#0b0708] sm:rounded-t-2xl sm:overflow-hidden sm:border sm:border-amber-500/35 sm:border-b-0 shadow-2xl">
             <img
               src={HERO_IMAGE}
@@ -1031,7 +1066,6 @@ export default function App() {
             />
           </div>
 
-          {/* 下部：操作パネル */}
           <section
             aria-label="ゲームを始める"
             className="relative -mt-3 mx-3 sm:mx-0 sm:-mt-2 px-5 py-6 bg-[#140c0e]/90 backdrop-blur-md border border-amber-500/45 rounded-2xl sm:rounded-t-none sm:rounded-b-2xl space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.75)]"
@@ -1102,7 +1136,6 @@ export default function App() {
             </form>
           </section>
 
-          {/* 遊び方＆注目スキル紹介（検索対策＋初見ユーザー向け案内） */}
           <section
             aria-label="カオス人狼の特徴"
             className="mt-4 mx-3 sm:mx-0 p-4 bg-[#100a0c]/80 border border-amber-500/25 rounded-2xl space-y-3"
@@ -1230,18 +1263,21 @@ export default function App() {
                     <span>{showSkillSelect ? '▲ 閉じる' : '▼ 開く'}</span>
                   </button>
                   {showSkillSelect && (
-                    <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                    <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
                       <p className="text-[11px] text-amber-400/90 text-center pb-1">※星の数が多いほど、出現確率が低くなります。</p>
                       {ALL_SKILL_KEYS.map((sk) => {
                         const s = SKILLS[sk]; const active = enabledList.includes(sk);
                         const starColor = s.stars >= 5 ? 'text-red-400' : s.stars === 3 ? 'text-purple-400' : s.stars === 2 ? 'text-amber-400' : 'text-sky-400';
                         return (
-                          <div key={sk} onClick={() => isHost && toggleSkillPool(sk)} className={`p-2.5 rounded-xl border text-xs cursor-pointer ${active ? 'bg-amber-950/30 border-amber-700/50' : 'bg-black/40 border-stone-900 opacity-45'}`}>
-                            <div className="flex justify-between items-center font-bold text-stone-200">
-                              <span className="flex items-center gap-1.5"><span className={`${starColor} font-mono`}>{renderStars(s.stars)}</span><span>【{s.name}】</span></span>
-                              <span className={active ? 'text-amber-400' : 'text-stone-500'}>{active ? '有効' : '除外'}</span>
+                          <div key={sk} onClick={() => isHost && toggleSkillPool(sk)} className={`p-2 rounded-xl border text-xs cursor-pointer flex items-start gap-2.5 ${active ? 'bg-amber-950/30 border-amber-700/50' : 'bg-black/40 border-stone-900 opacity-45'}`}>
+                            <SkillCardImage skillKey={sk} className="w-11 h-15 object-cover rounded-lg border border-amber-500/40 shrink-0 shadow" />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex justify-between items-center font-bold text-stone-200">
+                                <span className="flex items-center gap-1.5"><span className={`${starColor} font-mono`}>{renderStars(s.stars)}</span><span>【{s.name}】</span></span>
+                                <span className={active ? 'text-amber-400' : 'text-stone-500'}>{active ? '有効' : '除外'}</span>
+                              </div>
+                              <p className="text-stone-400 mt-1 leading-relaxed">{s.desc}</p>
                             </div>
-                            <p className="text-stone-400 mt-1">{s.desc}</p>
                           </div>
                         );
                       })}
@@ -1301,8 +1337,9 @@ export default function App() {
                 </div>
 
                 {sk && (
-                  <div className="p-5 rounded-3xl border-2 bg-amber-950/35 border-amber-600/60 text-center space-y-2 shadow-xl">
+                  <div className="p-5 rounded-3xl border-2 bg-amber-950/35 border-amber-600/60 text-center space-y-2.5 shadow-xl">
                     <div className="text-xs text-amber-400 font-bold flex items-center justify-center gap-1 tracking-widest"><Zap className="w-3.5 h-3.5" />スキルカード（{renderStars(sk.stars)}）</div>
+                    <SkillCardImage skillKey={me.skill} className="w-36 h-48 mx-auto object-cover rounded-xl border-2 border-amber-500/70 shadow-lg shadow-black/60" />
                     <div className="text-2xl font-serif font-black text-amber-200">【{sk.name}】</div>
                     <p className="text-xs text-stone-200 leading-relaxed">{sk.desc}</p>
                     {me.skill === 'beppan' && <div className="p-2 rounded-xl bg-red-950/90 border border-red-700/60 text-red-200 text-xs font-bold">※あなたは元の役職に関わらず「別班陣営（単独勝利）」に変化しました！</div>}
@@ -1464,14 +1501,21 @@ export default function App() {
           </div>
 
           {revealed && (
-            <div className="p-3.5 rounded-2xl bg-stone-950/95 border border-amber-700/50 text-xs space-y-1.5 shadow-xl">
-              <div><strong className={myRole.color}>【役職：{myRole.name}】</strong> {myRole.desc}</div>
-              {mySkill ? (
-                <div>
-                  <strong className="text-amber-300">【スキル：{mySkill.name}（残{me.skillUses >= 90 ? '∞' : me.skillUses}回）】</strong> {mySkill.desc}
-                  {!skillUsable && <span className="block text-red-400 font-bold mt-0.5">※現在の陣営では発動できません</span>}
+            <div className="p-3.5 rounded-2xl bg-stone-950/95 border border-amber-700/50 text-xs space-y-2 shadow-xl">
+              <div className="flex items-start gap-3">
+                {me?.skill && (
+                  <SkillCardImage skillKey={me.skill} className="w-16 h-22 object-cover rounded-lg border border-amber-500/60 shrink-0 shadow-md" />
+                )}
+                <div className="space-y-1.5 flex-1 min-w-0">
+                  <div><strong className={myRole.color}>【役職：{myRole.name}】</strong> {myRole.desc}</div>
+                  {mySkill ? (
+                    <div>
+                      <strong className="text-amber-300">【スキル：{mySkill.name}（残{me.skillUses >= 90 ? '∞' : me.skillUses}回）】</strong> {mySkill.desc}
+                      {!skillUsable && <span className="block text-red-400 font-bold mt-0.5">※現在の陣営では発動できません</span>}
+                    </div>
+                  ) : <div className="text-stone-500">スキル：なし</div>}
                 </div>
-              ) : <div className="text-stone-500">スキル：なし</div>}
+              </div>
               {me?.role === 'werewolf' && (
                 <div className="p-2 rounded-lg bg-red-950/70 border border-red-800/60 text-red-200 font-bold">
                   🐺 仲間の人狼：{players.filter((p) => p.role === 'werewolf' && p.uid !== activeUid).map((w) => `${w.name}${!w.alive ? '(死亡)' : ''}`).join('、') || 'なし（あなただけ）'}
@@ -1528,7 +1572,10 @@ export default function App() {
 
               {me?.alive && me?.skill === 'dictator' && skillUsable && me?.skillUses > 0 && (
                 <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-600/50 space-y-2">
-                  <div className="text-xs font-bold text-amber-300">⚖️ スキル発動：【独裁者】（ゲーム中1回）</div>
+                  <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+                    <SkillCardImage skillKey="dictator" className="w-8 h-11 object-cover rounded border border-amber-500/60" />
+                    <span>⚖️ スキル発動：【独裁者】（ゲーム中1回）</span>
+                  </div>
                   <select value={skillTarget} onChange={(e) => setSkillTarget(e.target.value)} className="w-full p-2 rounded-lg bg-black border border-stone-700 text-xs">
                     <option value="">処刑する対象を選択…</option>
                     {alive.filter((p) => p.uid !== activeUid).map((p) => <option key={p.uid} value={p.uid}>{p.name}</option>)}
@@ -1601,10 +1648,16 @@ export default function App() {
               )}
               <p className="text-xs text-stone-400">対象スキル（弁護士・モノマネ師）を持つ人は発動できます。</p>
               {me?.alive && me?.skill === 'lawyer' && skillUsable && me?.skillUses > 0 && me.uid !== room.pendingExecUid && (
-                <button onClick={() => usePostExecSkill('lawyer')} className="w-full py-3 rounded-xl bg-sky-700 hover:bg-sky-600 text-white font-extrabold text-sm">⚖️ 【弁護士】異議あり！（今日の処刑を無効にする）</button>
+                <button onClick={() => usePostExecSkill('lawyer')} className="w-full py-3 rounded-xl bg-sky-700 hover:bg-sky-600 text-white font-extrabold text-sm flex items-center justify-center gap-2">
+                  <SkillCardImage skillKey="lawyer" className="w-7 h-9 object-cover rounded border border-sky-300/60" />
+                  <span>⚖️ 【弁護士】異議あり！（処刑無効）</span>
+                </button>
               )}
               {me?.alive && me?.skill === 'mimic' && skillUsable && me?.skillUses > 0 && !room.mimicUsedThisTurn && me.uid !== room.pendingExecUid && (
-                <button onClick={() => usePostExecSkill('mimic')} className="w-full py-3 rounded-xl bg-purple-700 hover:bg-purple-600 text-white font-extrabold text-sm">✨ 【モノマネ師】処刑される人のスキルをコピーする！</button>
+                <button onClick={() => usePostExecSkill('mimic')} className="w-full py-3 rounded-xl bg-purple-700 hover:bg-purple-600 text-white font-extrabold text-sm flex items-center justify-center gap-2">
+                  <SkillCardImage skillKey="mimic" className="w-7 h-9 object-cover rounded border border-purple-300/60" />
+                  <span>✨ 【モノマネ師】スキルをコピーする！</span>
+                </button>
               )}
               {isHost && <button onClick={() => askConfirm('処刑を確定して夜へ進みますか？', () => finalizeExecution(room.pendingExecUid, false))} className="w-full py-3 rounded-xl bg-red-800 hover:bg-red-700 font-serif font-bold text-white text-sm">処刑を確定して夜へ進む</button>}
             </div>
@@ -1613,7 +1666,10 @@ export default function App() {
           {/* 爆弾魔の道連れ */}
           {room.phase === 'bomb_revenge' && (
             <div className="bg-stone-950/95 border-2 border-red-700/70 rounded-2xl p-4 space-y-3 shadow-2xl">
-              <div className="font-serif font-bold text-sm text-red-400">💣 爆弾魔の道連れ発動！</div>
+              <div className="font-serif font-bold text-sm text-red-400 flex items-center gap-2">
+                <SkillCardImage skillKey="bomber" className="w-9 h-12 object-cover rounded border border-red-500/60" />
+                <span>💣 爆弾魔の道連れ発動！</span>
+              </div>
               {room.pendingBombUid === activeUid ? (
                 <>
                   <p className="text-xs text-stone-300">道連れにして死亡させる生存者を1人選んでください。</p>
@@ -1667,11 +1723,16 @@ export default function App() {
 
               {me?.alive && mySkill && skillUsable && mySkill.timing === 'night' && me.skillUses > 0 && (
                 <div className="bg-stone-950/90 border border-amber-700/60 rounded-2xl p-4 space-y-3 shadow-xl">
-                  <div className="flex justify-between items-center">
-                    <span className="font-serif font-bold text-sm text-amber-300 flex items-center gap-1.5"><Zap className="w-4 h-4" />スキル：【{mySkill.name}】</span>
-                    <span className="text-xs text-stone-400">残り {me.skillUses >= 90 ? '∞' : me.skillUses} 回</span>
+                  <div className="flex items-start gap-3">
+                    <SkillCardImage skillKey={me.skill} className="w-14 h-19 object-cover rounded-lg border border-amber-500/60 shrink-0 shadow" />
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex justify-between items-center">
+                        <span className="font-serif font-bold text-sm text-amber-300 flex items-center gap-1"><Zap className="w-4 h-4" />【{mySkill.name}】</span>
+                        <span className="text-xs text-stone-400">残 {me.skillUses >= 90 ? '∞' : me.skillUses} 回</span>
+                      </div>
+                      <p className="text-xs text-stone-300 leading-relaxed">{mySkill.desc}</p>
+                    </div>
                   </div>
-                  <p className="text-xs text-stone-300">{mySkill.desc}</p>
                   {!room.nightSkillActions?.[activeUid] ? (
                     <>
                       {mySkill.targetMode === 'single' && (
